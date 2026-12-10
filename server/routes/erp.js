@@ -387,13 +387,13 @@ router.post("/departments",allow("superadmin","head","accountant","hr_manager"),
  const x=await Department.create(d);await audit(q.user,"department.created","Department",x._id,x.code);s.status(201).json(x);
 }catch(e){n(e);}});
 router.get("/job-positions",async(_q,s,n)=>{try{s.json(await JobPosition.find().populate("departmentId","code name").sort({title:1}));}catch(e){n(e);}});
-router.post("/job-positions",allow("superadmin","head","accountant"),async(q,s,n)=>{try{
+router.post("/job-positions",allow("superadmin","head","accountant","hr_manager"),async(q,s,n)=>{try{
  const d=z.object({code:z.string().min(2),title:z.string().min(2),departmentId:z.string(),description:z.string().optional()}).parse(q.body);
  if(!mongoose.isValidObjectId(d.departmentId)||!await Department.exists({_id:d.departmentId,active:true}))throw new Error("Select an active department.");
  const x=await JobPosition.create(d);await audit(q.user,"job_position.created","JobPosition",x._id,x.code);s.status(201).json(x);
 }catch(e){n(e);}});
 router.get("/salary-components",async(_q,s,n)=>{try{s.json(await SalaryComponent.find().sort({type:1,name:1}));}catch(e){n(e);}});
-router.post("/salary-components",allow("superadmin","head","accountant"),async(q,s,n)=>{try{
+router.post("/salary-components",allow("superadmin","head","accountant","hr_manager"),async(q,s,n)=>{try{
  const d=z.object({code:z.string().min(2),name:z.string().min(2),type:z.enum(["earning","deduction"]),accountCode:z.string().min(2),description:z.string().optional()}).parse(q.body);
  const expected=d.type==="earning"?"expense":"liability";
  if(!await Account.exists({code:d.accountCode,type:expected,active:true}))throw new Error("The selected account must be an active "+expected+" account.");
@@ -403,14 +403,14 @@ router.get("/employees",allow("superadmin","head","accountant","bursar","auditor
  const f={};if(q.query.status)f.status=String(q.query.status);if(q.query.departmentId&&mongoose.isValidObjectId(q.query.departmentId))f.departmentId=q.query.departmentId;
  s.json(await Employee.find(f).populate("departmentId","code name").populate("positionId","code title").sort({employeeNumber:1}).limit(1000));
 }catch(e){n(e);}});
-router.post("/employees",allow("superadmin","head","accountant"),async(q,s,n)=>{try{
+router.post("/employees",allow("superadmin","head","accountant","hr_manager"),async(q,s,n)=>{try{
  const d=z.object({employeeNumber:z.string().min(2),firstName:z.string().min(1),middleName:z.string().optional(),lastName:z.string().min(1),email:z.string().email().optional().or(z.literal("")),phone:z.string().optional(),address:z.string().optional(),nationalId:z.string().optional(),hireDate:z.string(),employmentType:z.enum(["permanent","contract","part_time","temporary"]),departmentId:z.string(),positionId:z.string().optional(),basicSalary:z.string(),currency:z.string().length(3),salaryExpenseAccountCode:z.string().min(2),payItems:z.string().optional()}).parse(q.body);
  if(!mongoose.isValidObjectId(d.departmentId)||!await Department.exists({_id:d.departmentId,active:true}))throw new Error("Select an active department.");
  if(d.positionId&&(!mongoose.isValidObjectId(d.positionId)||!await JobPosition.exists({_id:d.positionId,departmentId:d.departmentId,active:true})))throw new Error("Position must belong to the selected department.");
  if(!await Account.exists({code:d.salaryExpenseAccountCode,type:"expense",active:true}))throw new Error("Select an active salary expense account.");
  const payItems=[];for(const entry of (d.payItems||"").split(";").map(x=>x.trim()).filter(Boolean)){const [componentId,amountText]=entry.split(":");if(!mongoose.isValidObjectId(componentId)||!amountText)throw new Error("Pay items must use componentMongoId:amount; separate multiple items with semicolons.");const component=await SalaryComponent.findOne({_id:componentId,active:true});if(!component)throw new Error("Select valid active salary components.");payItems.push({componentId,amount:dec(money(amountText))});} const x=await Employee.create({...d,payItems,basicSalary:dec(money(d.basicSalary)),createdBy:q.user._id});await audit(q.user,"employee.created","Employee",x._id,x.employeeNumber);s.status(201).json(x);
 }catch(e){n(e);}});
-router.patch("/employees/:id/status",allow("superadmin","head","accountant"),async(q,s,n)=>{try{
+router.patch("/employees/:id/status",allow("superadmin","head","accountant","hr_manager"),async(q,s,n)=>{try{
  const d=z.object({status:z.enum(["active","on_leave","suspended","terminated"])}).parse(q.body);
  const x=await Employee.findByIdAndUpdate(q.params.id,{status:d.status},{new:true});if(!x)throw new Error("Employee not found.");
  await audit(q.user,"employee.status_changed","Employee",x._id,x.employeeNumber+" → "+d.status);s.json(x);
@@ -418,8 +418,8 @@ router.patch("/employees/:id/status",allow("superadmin","head","accountant"),asy
 
 // Payroll is calculated from the employee's approved monthly pay and assigned pay items.
 // Statutory rates are intentionally not hard-coded: configured deductions must be reviewed by Finance.
-router.get("/payroll-runs",allow("superadmin","head","accountant","bursar","auditor"),async(_q,s,n)=>{try{s.json(await PayrollRun.find().sort({period:-1,createdAt:-1}).limit(300));}catch(e){n(e);}});
-router.post("/payroll-runs",allow("superadmin","accountant","bursar"),async(q,s,n)=>{try{
+router.get("/payroll-runs",allow("superadmin","head","accountant","bursar","auditor","payroll_clerk"),async(_q,s,n)=>{try{s.json(await PayrollRun.find().sort({period:-1,createdAt:-1}).limit(300));}catch(e){n(e);}});
+router.post("/payroll-runs",allow("superadmin","accountant","bursar","payroll_clerk"),async(q,s,n)=>{try{
  const d=z.object({number:z.string().min(3),period:z.string().regex(/^\\d{4}-(0[1-9]|1[0-2])$/),currency:z.string().length(3),payrollPayableAccountCode:z.string().min(2)}).parse(q.body);
  if(!await Account.exists({code:d.payrollPayableAccountCode,type:"liability",active:true}))throw new Error("Select an active payroll payable liability account.");
  const employees=await Employee.find({status:"active",currency:d.currency}).populate("payItems.componentId");
