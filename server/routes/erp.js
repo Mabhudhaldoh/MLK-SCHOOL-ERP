@@ -31,7 +31,7 @@ router.patch("/resource-allocations/:id/approve",allow("superadmin","accountant"
   const used=await ResourceAllocation.aggregate([{$match:{budgetId:budget._id,status:{$in:["approved","committed"]}}},{$group:{_id:null,total:{$sum:{$toDouble:"$amount"}}}}]).session(session);
   const remaining=Number(budget.approvedAmount.toString())-Number(used[0]?.total||0);
   if(Number(a.amount.toString())>remaining+0.000001)throw new Error("Allocation exceeds the remaining budget of "+remaining.toFixed(2)+".");
-  a.status="approved";a.approvedBy=q.user._id;a.approvedAt=new Date();await a.save({session});await audit(q.user,"resource_allocation.approved","ResourceAllocation",a._id,a.number,session);result=a;
+  a.status="approved";a.approvedBy=q.user._id;a.approvedAt=new Date();budget.allocatedAmount=dec((Number((budget.allocatedAmount||dec("0.00")).toString())+Number(a.amount.toString())).toFixed(2));await budget.save({session});await a.save({session});await audit(q.user,"resource_allocation.approved","ResourceAllocation",a._id,a.number,session);result=a;
  });s.json(result);
  }catch(e){n(e);}finally{await session.endSession();}});
 
