@@ -9,7 +9,7 @@
 - Invoice posting with balanced double-entry journals and invoice paid-balance tracking.
 - Receipt allocation to a selected invoice, partial/full settlement status, currency checks and overpayment prevention.
 - Supplier bill posting to expense and AP control accounts.
-- Payment voucher submission, maker-checker approval, bill matching and controlled payment execution with a cash/bank-to-AP journal.\n- Bank cashbook receipts and payments with double-entry journals.\n- Bank statement line capture and exact-match reconciliation by bank account, direction and amount.\n- Currency-aware trial balance generated from posted journal lines.
+- Payment voucher submission, maker-checker approval, bill matching and controlled payment execution with a cash/bank-to-AP journal.\n- Bank cashbook receipts and payments with double-entry journals.\n- Bank statement line capture and exact-match reconciliation by bank account, direction and amount.\n- Currency-aware trial balance generated from posted journal lines.\n- Income statement and balance sheet summaries by account and currency, including current-period earnings in the equity check.
 
 ## Remaining work before production
 1. Extend accounts receivable: multi-invoice receipt allocation, credit notes, refunds, customer statements and ageing reports.
