@@ -239,10 +239,12 @@ router.post("/students",allow("superadmin","head","finance_clerk","bursar"),asyn
  const d=z.object({admissionNumber:z.string().min(2),firstName:z.string().min(1),middleName:z.string().optional(),lastName:z.string().min(1),dateOfBirth:z.string().optional(),sex:z.enum(["Female","Male","Not specified"]).default("Not specified"),school:z.enum(["Infants","Junior","High"]),level:z.string().min(2),stream:z.string().default("A"),classId:z.string().optional(),academicYear:z.string().min(4),enrolmentDate:z.string().optional(),enrolmentStatus:z.enum(["active","transferred","withdrawn","completed"]).default("active"),guardianIds:z.array(z.string()).default([]),previousSchool:z.string().optional(),customerId:z.string().optional()}).parse(q.body);
  if(!schoolLevels[d.school].includes(d.level))throw new Error("Select a valid level for the selected school.");
  let classRecord=null;if(d.classId){if(!mongoose.isValidObjectId(d.classId))throw new Error("Invalid class selection.");classRecord=await AcademicClass.findOne({_id:d.classId,school:d.school,level:d.level,academicYear:d.academicYear,active:true});if(!classRecord)throw new Error("Selected class does not match the student's school, level and academic year.");}
- if(d.customerId&&(!mongoose.isValidObjectId(d.customerId)||!await Customer.exists({_id:d.customerId})))throw new Error("Select a valid parent/customer account.");\n if(d.guardianIds.length){const valid=await Guardian.countDocuments({_id:{$in:d.guardianIds},active:true});if(valid!==new Set(d.guardianIds).size)throw new Error("One or more selected guardians are invalid.");}
+ if(d.customerId&&(!mongoose.isValidObjectId(d.customerId)||!await Customer.exists({_id:d.customerId})))throw new Error("Select a valid parent/customer account.");
+ if(d.guardianIds.length){const valid=await Guardian.countDocuments({_id:{$in:d.guardianIds},active:true});if(valid!==new Set(d.guardianIds).size)throw new Error("One or more selected guardians are invalid.");}
  const student=await Student.create({...d,admissionNumber:d.admissionNumber.toUpperCase(),createdBy:q.user._id});await audit(q.user,"student.enrolled","Student",student._id,student.admissionNumber);s.status(201).json(await Student.findById(student._id).populate("classId","school level stream academicYear").populate("guardianIds","firstName lastName relationship phone"));
 }catch(e){n(e);}});
-\n
+
+
 router.get("/fee-structures",async(q,s,n)=>{try{const f={active:true};if(q.query.school)f.school=String(q.query.school);if(q.query.level)f.level=String(q.query.level);if(q.query.academicYear)f.academicYear=String(q.query.academicYear);s.json(await FeeStructure.find(f).sort({academicYear:-1,school:1,level:1,name:1}));}catch(e){n(e);}});
 router.post("/fee-structures",allow("superadmin","head","accountant","bursar"),async(q,s,n)=>{try{
  const d=z.object({code:z.string().min(2),name:z.string().min(2),school:z.enum(["Infants","Junior","High"]),level:z.string().min(2),academicYear:z.string().min(4),currency:z.string().length(3).default("USD"),amount:z.string(),incomeAccountCode:z.string().min(2),dueDate:z.string().optional()}).parse(q.body);
@@ -254,7 +256,7 @@ router.get("/student-fees",async(q,s,n)=>{try{
  const f={studentNumber:{$exists:true,$ne:""}};if(q.query.studentNumber)f.studentNumber=String(q.query.studentNumber);if(q.query.status)f.status=String(q.query.status);
  s.json(await Invoice.find(f).populate("customerId","code name").sort({createdAt:-1}).limit(500));
 }catch(e){n(e);}});
-router.post("/student-fees/bill",allow("superadmin","head","finance_clerk","accountant","bursar"),async(q,s,n)=>{try{
+router.post("/student-fees",allow("superadmin","head","finance_clerk","accountant","bursar"),async(q,s,n)=>{try{
  const d=z.object({studentId:z.string(),feeStructureId:z.string(),invoiceNumber:z.string().min(3),issueDate:z.string(),dueDate:z.string().optional()}).parse(q.body);
  if(!mongoose.isValidObjectId(d.studentId)||!mongoose.isValidObjectId(d.feeStructureId))throw new Error("Select a valid student and fee structure.");
  const student=await Student.findById(d.studentId);if(!student||student.enrolmentStatus!=="active")throw new Error("Student is not active or could not be found.");
@@ -265,4 +267,5 @@ router.post("/student-fees/bill",allow("superadmin","head","finance_clerk","acco
  const invoice=await Invoice.create({number:d.invoiceNumber,customerId:student.customerId,studentName:[student.firstName,student.lastName].join(" "),studentNumber:student.admissionNumber,issueDate:d.issueDate,dueDate:d.dueDate||fee.dueDate,currency:fee.currency,lines:[{description:fee.name,quantity:dec("1.00"),unitPrice:fee.amount,amount:fee.amount,accountCode:fee.incomeAccountCode}],total:fee.amount,createdBy:q.user._id,status:"draft"});
  await audit(q.user,"student_fee.billed","Invoice",invoice._id,student.admissionNumber+" / "+fee.name);s.status(201).json(invoice);
 }catch(e){n(e);}});
-\nexport default router;
+
+export default router;
