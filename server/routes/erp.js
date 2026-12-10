@@ -3,13 +3,38 @@ import mongoose from "mongoose";
 import {z} from "zod";
 import {connectDB} from "../lib/db.js";
 import {requireAuth,allow} from "../middleware/auth.js";
-import {Account,Customer,Supplier,Invoice,Receipt,SupplierBill,PaymentVoucher,Journal,AuditEvent} from "../models/index.js";
+import {Account,Customer,Supplier,Invoice,Receipt,SupplierBill,PaymentVoucher,Journal,AuditEvent,Budget,ResourceAllocation} from "../models/index.js";
 const router=Router();
 router.use(async(_q,_s,next)=>{try{await connectDB();next();}catch(e){next(e);}});
 router.use(requireAuth);
 const money=x=>{const s=String(x);if(!/^\d+(\.\d{1,2})?$/.test(s)||Number(s)<=0)throw new Error("Enter a positive amount with up to two decimal places.");return Number(s).toFixed(2);};
 const dec=x=>mongoose.Types.Decimal128.fromString(x);
 const audit=(u,action,type,id,summary,session)=>AuditEvent.create([{actorId:u._id,action,entityType:type,entityId:id,summary}],{session});
+
+router.get("/budgets",async(_q,s,n)=>{try{s.json(await Budget.find({active:true}).sort({fiscalYear:-1,department:1,code:1}));}catch(e){n(e);}});
+router.post("/budgets",allow("superadmin","accountant","bursar","head"),async(q,s,n)=>{try{
+ const d=z.object({code:z.string().min(2),name:z.string().min(2),fiscalYear:z.string().min(4),department:z.string().min(2),accountCode:z.string().min(2),approvedAmount:z.string()}).parse(q.body);
+ const amount=money(d.approvedAmount);if(!await Account.exists({code:d.accountCode,type:"expense",active:true}))throw new Error("Select an active expense account.");
+ const b=await Budget.create({...d,approvedAmount:dec(amount)});await audit(q.user,"budget.created","Budget",b._id,b.code);s.status(201).json(b);
+ }catch(e){n(e);}});
+router.get("/resource-allocations",async(_q,s,n)=>{try{s.json(await ResourceAllocation.find().populate("budgetId","code name fiscalYear department approvedAmount").sort({createdAt:-1}).limit(300));}catch(e){n(e);}});
+router.post("/resource-allocations",allow("superadmin","accountant","bursar","finance_clerk","procurement","stores"),async(q,s,n)=>{try{
+ const d=z.object({number:z.string().min(3),budgetId:z.string(),reference:z.string().optional(),description:z.string().min(3),amount:z.string()}).parse(q.body);
+ if(!mongoose.isValidObjectId(d.budgetId)||!await Budget.exists({_id:d.budgetId,active:true}))throw new Error("Select an active budget.");
+ const a=await ResourceAllocation.create({...d,amount:dec(money(d.amount)),requestedBy:q.user._id,status:"pending_approval"});await audit(q.user,"resource_allocation.submitted","ResourceAllocation",a._id,a.number);s.status(201).json(a);
+ }catch(e){n(e);}});
+router.patch("/resource-allocations/:id/approve",allow("superadmin","accountant","bursar","head"),async(q,s,n)=>{const session=await mongoose.startSession();try{
+ let result;await session.withTransaction(async()=>{
+  const a=await ResourceAllocation.findById(q.params.id).session(session);if(!a||a.status!=="pending_approval")throw new Error("Allocation is not awaiting approval.");
+  if(String(a.requestedBy)===String(q.user._id))throw new Error("Maker-checker rule: you cannot approve your own allocation.");
+  const budget=await Budget.findById(a.budgetId).session(session);if(!budget||!budget.active)throw new Error("Budget is no longer active.");
+  const used=await ResourceAllocation.aggregate([{$match:{budgetId:budget._id,status:{$in:["approved","committed"]}}},{$group:{_id:null,total:{$sum:{$toDouble:"$amount"}}}}]).session(session);
+  const remaining=Number(budget.approvedAmount.toString())-Number(used[0]?.total||0);
+  if(Number(a.amount.toString())>remaining+0.000001)throw new Error("Allocation exceeds the remaining budget of "+remaining.toFixed(2)+".");
+  a.status="approved";a.approvedBy=q.user._id;a.approvedAt=new Date();await a.save({session});await audit(q.user,"resource_allocation.approved","ResourceAllocation",a._id,a.number,session);result=a;
+ });s.json(result);
+ }catch(e){n(e);}finally{await session.endSession();}});
+
 router.get("/dashboard",async(_q,s,n)=>{try{
  const [customers,suppliers,invoices,receipts,bills,vouchers,accounts]=await Promise.all([Customer.countDocuments(),Supplier.countDocuments(),Invoice.countDocuments(),Receipt.countDocuments(),SupplierBill.countDocuments(),PaymentVoucher.countDocuments(),Account.countDocuments()]);
  s.json({customers,suppliers,invoices,receipts,bills,vouchers,accounts});
