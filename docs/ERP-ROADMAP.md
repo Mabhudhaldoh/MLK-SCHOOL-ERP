@@ -24,6 +24,10 @@
 - Academic class register for Infants (ECD A–Grade 2), Junior (Grade 3–Grade 7) and High (Form 1–Upper Six).
 - Server validation for school-level combinations, class/year consistency and guardian references; audit events for new records.
 
+## Attendance foundation
+- Daily attendance register for active students with date, session (morning, afternoon or full day), status (present, absent, late or excused) and optional note.
+- Attendance records are linked to the student and their current academic class, with audit events and duplicate-record protection per student/date/session.
+
 ## Remaining work before production
 1. Extend school fees with printable parent statements, fee concessions, instalment plans, arrears follow-up and parent portal access.
 2. Extend accounts receivable: multi-invoice receipt allocation, credit notes, refunds, customer statements and ageing reports.
@@ -33,8 +37,9 @@
 6. Add printable PDF invoices, official sequential receipts, payment vouchers and statements.
 7. Add accounting periods, controlled period close, reversal journals, exchange-rate tables and functional-currency reporting.
 8. Add procurement, purchase orders, goods received, stores, stock control and fixed assets.
-9. Integrate admissions and student records with a controlled applicant-to-student conversion.
-10. Add automated unit/integration tests, backups, restore drills, security review and Finance UAT.
+9. Extend attendance with class roll-call entry, attendance summaries, absence alerts, printable registers and parent notifications.
+10. Integrate admissions and student records with a controlled applicant-to-student conversion.
+11. Add automated unit/integration tests, backups, restore drills, security review and Finance UAT.
 
 ## Finance decisions required
 - Functional/reporting currency and permitted transaction currencies.
