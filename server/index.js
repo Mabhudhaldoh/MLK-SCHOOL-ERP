@@ -1,0 +1,16 @@
+import "dotenv/config";
+import express from "express";
+import cors from "cors";
+import helmet from "helmet";
+import rateLimit from "express-rate-limit";
+import {connectDB} from "./lib/db.js";
+import auth from "./routes/auth.js";
+import erp from "./routes/erp.js";
+const app=express();
+app.set("trust proxy",1);app.use(helmet());app.use(cors({origin:process.env.CLIENT_ORIGIN?.split(",")||true}));
+app.use(express.json({limit:"1mb"}));app.use(rateLimit({windowMs:900000,limit:300,standardHeaders:true,legacyHeaders:false}));
+app.get("/api/health",async(_q,s)=>{try{await connectDB();s.json({ok:true,service:"MLK School ERP",database:"connected"});}catch{s.status(503).json({ok:false,service:"MLK School ERP",database:"unavailable"});}});
+app.use("/api/auth",auth);app.use("/api/erp",erp);
+app.use((e,_q,s,_n)=>{console.error(e);s.status(e.status||500).json({message:e.message||"Unexpected server error."});});
+const port=Number(process.env.PORT||4000);if(process.env.NODE_ENV!=="production")app.listen(port,()=>console.log("MLK ERP API listening on "+port));
+export default app;
