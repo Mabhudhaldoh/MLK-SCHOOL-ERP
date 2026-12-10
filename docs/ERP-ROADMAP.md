@@ -11,7 +11,7 @@
 - Supplier bill posting to expense and AP control accounts.
 - Payment voucher submission, maker-checker approval, bill matching and controlled payment execution with a cash/bank-to-AP journal.\n- Bank cashbook receipts and payments with double-entry journals.\n- Bank statement line capture and exact-match reconciliation by bank account, direction and amount.\n- Currency-aware trial balance generated from posted journal lines.\n- Income statement and balance sheet summaries by account and currency, including current-period earnings in the equity check.
 
-## Remaining work before production
+## Student administration foundation\n- Student register with unique admission numbers, school/level/class placement, academic year and enrolment status.\n- Guardian register with contact details and student-to-guardian references.\n- Academic class register for Infants (ECD A–Grade 2), Junior (Grade 3–Grade 7) and High (Form 1–Upper Six).\n- Server validation for school-level combinations, class/year consistency and guardian references; audit events for new records.\n\n## Remaining work before production
 1. Extend accounts receivable: multi-invoice receipt allocation, credit notes, refunds, customer statements and ageing reports.
 2. Extend accounts payable: AP payment batches, supplier statements, remittance advice and supplier ageing.
 3. Extend bank reconciliation with statement opening/closing balances, bulk CSV import, unmatched-item reports and reconciliation sign-off.
