@@ -3,7 +3,7 @@ import mongoose from "mongoose";
 import {z} from "zod";
 import {connectDB} from "../lib/db.js";
 import {requireAuth,allow} from "../middleware/auth.js";
-import {Account,Customer,Supplier,Invoice,Receipt,SupplierBill,PaymentVoucher,Journal,AuditEvent,Budget,ResourceAllocation,BankTransaction,BankStatementLine,Guardian,AcademicClass,Student,FeeStructure} from "../models/index.js";
+import {Account,Customer,Supplier,Invoice,Receipt,SupplierBill,PaymentVoucher,Journal,AuditEvent,Budget,ResourceAllocation,BankTransaction,BankStatementLine,Guardian,AcademicClass,Student,AttendanceRecord,FeeStructure} from "../models/index.js";
 const router=Router();
 router.use(async(_q,_s,next)=>{try{await connectDB();next();}catch(e){next(e);}});
 router.use(requireAuth);
@@ -245,6 +245,21 @@ router.post("/students",allow("superadmin","head","finance_clerk","bursar"),asyn
 }catch(e){n(e);}});
 
 
+router.get("/attendance",allow("superadmin","head","finance_clerk","bursar","auditor"),async(q,s,n)=>{try{
+ const f={};if(q.query.date){const date=String(q.query.date);if(!/^\d{4}-\d{2}-\d{2}$/.test(date))throw new Error("Use a date in YYYY-MM-DD format.");f.attendanceDate=new Date(date+"T00:00:00.000Z");}
+ if(q.query.classId){if(!mongoose.isValidObjectId(String(q.query.classId)))throw new Error("Invalid class selection.");f.classId=q.query.classId;}
+ if(q.query.status)f.status=String(q.query.status);
+ s.json(await AttendanceRecord.find(f).populate("studentId","admissionNumber firstName lastName school level stream academicYear").populate("classId","school level stream academicYear").populate("markedBy","name").sort({attendanceDate:-1,createdAt:-1}).limit(1000));
+}catch(e){n(e);}});
+router.post("/attendance",allow("superadmin","head","finance_clerk","bursar"),async(q,s,n)=>{try{
+ const d=z.object({studentId:z.string(),date:z.string().regex(/^\d{4}-\d{2}-\d{2}$/),session:z.enum(["morning","afternoon","full_day"]).default("full_day"),status:z.enum(["present","absent","late","excused"]),note:z.string().optional()}).parse(q.body);
+ if(!mongoose.isValidObjectId(d.studentId))throw new Error("Select a valid student.");
+ const student=await Student.findById(d.studentId).populate("classId");if(!student||student.enrolmentStatus!=="active")throw new Error("Attendance can only be recorded for an active student.");
+ const attendanceDate=new Date(d.date+"T00:00:00.000Z");
+ const record=await AttendanceRecord.create({studentId:student._id,classId:student.classId?._id,attendanceDate,session:d.session,status:d.status,note:d.note,markedBy:q.user._id});
+ await audit(q.user,"attendance.recorded","AttendanceRecord",record._id,student.admissionNumber+" / "+d.status);
+ s.status(201).json(await AttendanceRecord.findById(record._id).populate("studentId","admissionNumber firstName lastName school level stream").populate("classId","school level stream academicYear"));
+}catch(e){n(e);}});
 router.get("/fee-structures",async(q,s,n)=>{try{const f={active:true};if(q.query.school)f.school=String(q.query.school);if(q.query.level)f.level=String(q.query.level);if(q.query.academicYear)f.academicYear=String(q.query.academicYear);s.json(await FeeStructure.find(f).sort({academicYear:-1,school:1,level:1,name:1}));}catch(e){n(e);}});
 router.post("/fee-structures",allow("superadmin","head","accountant","bursar"),async(q,s,n)=>{try{
  const d=z.object({code:z.string().min(2),name:z.string().min(2),school:z.enum(["Infants","Junior","High"]),level:z.string().min(2),academicYear:z.string().min(4),currency:z.string().length(3).default("USD"),amount:z.string(),incomeAccountCode:z.string().min(2),dueDate:z.string().optional()}).parse(q.body);
