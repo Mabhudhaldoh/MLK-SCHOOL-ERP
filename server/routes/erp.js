@@ -420,7 +420,7 @@ router.patch("/employees/:id/status",allow("superadmin","head","accountant","hr_
 // Statutory rates are intentionally not hard-coded: configured deductions must be reviewed by Finance.
 router.get("/payroll-runs",allow("superadmin","head","accountant","bursar","auditor","payroll_clerk"),async(_q,s,n)=>{try{s.json(await PayrollRun.find().sort({period:-1,createdAt:-1}).limit(300));}catch(e){n(e);}});
 router.post("/payroll-runs",allow("superadmin","accountant","bursar","payroll_clerk"),async(q,s,n)=>{try{
- const d=z.object({number:z.string().min(3),period:z.string().regex(/^\\d{4}-(0[1-9]|1[0-2])$/),currency:z.string().length(3),payrollPayableAccountCode:z.string().min(2)}).parse(q.body);
+ const d=z.object({number:z.string().min(3),period:z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/),currency:z.string().length(3),payrollPayableAccountCode:z.string().min(2)}).parse(q.body);
  if(!await Account.exists({code:d.payrollPayableAccountCode,type:"liability",active:true}))throw new Error("Select an active payroll payable liability account.");
  const employees=await Employee.find({status:"active",currency:d.currency}).populate("payItems.componentId");
  if(!employees.length)throw new Error("No active employees found for this currency.");
