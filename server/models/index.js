@@ -41,6 +41,11 @@ export const AcademicClass=mongoose.models.ERPAcademicClass||mongoose.model("ERP
 const studentSchema=new S({admissionNumber:{type:String,required:true,unique:true,trim:true,uppercase:true},firstName:{type:String,required:true,trim:true},middleName:{type:String,trim:true},lastName:{type:String,required:true,trim:true},dateOfBirth:Date,sex:{type:String,enum:["Female","Male","Not specified"],default:"Not specified"},school:{type:String,enum:["Infants","Junior","High"],required:true},level:{type:String,required:true},stream:{type:String,default:"A"},classId:{type:S.Types.ObjectId,ref:"ERPAcademicClass"},academicYear:{type:String,required:true},enrolmentDate:{type:Date,default:Date.now},enrolmentStatus:{type:String,enum:["active","transferred","withdrawn","completed"],default:"active"},guardianIds:[{type:S.Types.ObjectId,ref:"ERPGuardian"}],previousSchool:String,customerId:{type:S.Types.ObjectId,ref:"ERPCustomer"},createdBy:S.Types.ObjectId},opts);
 studentSchema.index({school:1,level:1,academicYear:1});
 export const Student=mongoose.models.ERPStudent||mongoose.model("ERPStudent",studentSchema);
+const attendanceSchema=new S({studentId:{type:S.Types.ObjectId,ref:"ERPStudent",required:true},classId:{type:S.Types.ObjectId,ref:"ERPAcademicClass"},attendanceDate:{type:Date,required:true},session:{type:String,enum:["morning","afternoon","full_day"],default:"full_day"},status:{type:String,enum:["present","absent","late","excused"],required:true},note:String,markedBy:S.Types.ObjectId},opts);
+attendanceSchema.index({studentId:1,attendanceDate:1,session:1},{unique:true});
+attendanceSchema.index({attendanceDate:1,classId:1,status:1});
+export const AttendanceRecord=mongoose.models.ERPAttendanceRecord||mongoose.model("ERPAttendanceRecord",attendanceSchema);
+
 
 const feeStructureSchema=new S({code:{type:String,required:true,unique:true,trim:true,uppercase:true},name:{type:String,required:true,trim:true},school:{type:String,enum:["Infants","Junior","High"],required:true},level:{type:String,required:true},academicYear:{type:String,required:true},currency:{type:String,default:"USD"},amount:{type:S.Types.Decimal128,required:true},incomeAccountCode:{type:String,required:true},dueDate:Date,active:{type:Boolean,default:true},createdBy:S.Types.ObjectId},opts);
 feeStructureSchema.index({school:1,level:1,academicYear:1,active:1});
