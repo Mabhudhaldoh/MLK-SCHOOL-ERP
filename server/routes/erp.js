@@ -3,7 +3,7 @@ import mongoose from "mongoose";
 import {z} from "zod";
 import {connectDB} from "../lib/db.js";
 import {requireAuth,allow} from "../middleware/auth.js";
-import {Account,Customer,Supplier,Invoice,Receipt,SupplierBill,PaymentVoucher,Journal,AuditEvent,Budget,ResourceAllocation,BankTransaction,BankStatementLine,Guardian,AcademicClass,Student,AttendanceRecord,FeeStructure,Department,JobPosition,Employee,SalaryComponent,PayrollRun} from "../models/index.js";
+import {Account,Customer,Supplier,Invoice,Receipt,SupplierBill,PaymentVoucher,Journal,AuditEvent,Budget,ResourceAllocation,BankTransaction,BankStatementLine,Guardian,AcademicClass,Student,AttendanceRecord,FeeStructure,Department,JobPosition,Employee,SalaryComponent,PayrollRun,EmployeeHistory,LeaveRequest,PayrollPaymentBatch} from "../models/index.js";
 const router=Router();
 router.use(async(_q,_s,next)=>{try{await connectDB();next();}catch(e){next(e);}});
 router.use(requireAuth);
@@ -464,6 +464,81 @@ router.post("/payroll-runs/:id/post",allow("superadmin","accountant"),async(q,s,
   const [journal]=await Journal.create([{number:"PAY-"+run.number,date:new Date(run.period+"-01T00:00:00.000Z"),currency:run.currency,sourceType:"payroll",sourceId:run._id,description:"Payroll "+run.period,lines,status:"posted",createdBy:q.user._id}],{session});
   run.status="posted";run.journalId=journal._id;run.postedAt=new Date();await run.save({session});
   await audit(q.user,"payroll_run.posted","PayrollRun",run._id,run.number,session);result=run;
+ });
+ s.json(result);
+}catch(e){n(e);}finally{await session.endSession();}});
+
+
+
+// Employee file history: append-only event records for traceability.
+router.get("/employees/:id/history",allow("superadmin","head","accountant","auditor","hr_manager"),async(q,s,n)=>{try{
+ if(!mongoose.isValidObjectId(q.params.id))throw new Error("Invalid employee record.");
+ s.json(await EmployeeHistory.find({employeeId:q.params.id}).populate("createdBy","name email").sort({effectiveDate:-1,createdAt:-1}).limit(500));
+}catch(e){n(e);}});
+router.post("/employees/:id/history",allow("superadmin","head","accountant","hr_manager"),async(q,s,n)=>{try{
+ const d=z.object({eventType:z.enum(["salary_change","promotion","department_transfer","position_change","contract_change","status_change","disciplinary","training","note"]),effectiveDate:z.string(),previousValue:z.string().optional(),newValue:z.string().optional(),notes:z.string().min(3)}).parse(q.body);
+ if(!mongoose.isValidObjectId(q.params.id)||!await Employee.exists({_id:q.params.id}))throw new Error("Employee not found.");
+ const x=await EmployeeHistory.create({...d,employeeId:q.params.id,effectiveDate:new Date(d.effectiveDate),createdBy:q.user._id});
+ await audit(q.user,"employee.history_recorded","EmployeeHistory",x._id,d.eventType);s.status(201).json(x);
+}catch(e){n(e);}});
+
+// Leave requests have explicit approval; leave does not silently alter salary or attendance.
+router.get("/leave-requests",allow("superadmin","head","accountant","bursar","auditor","hr_manager","payroll_clerk"),async(q,s,n)=>{try{
+ const filter={};if(q.query.employeeId&&mongoose.isValidObjectId(q.query.employeeId))filter.employeeId=q.query.employeeId;if(q.query.status)filter.status=String(q.query.status);
+ s.json(await LeaveRequest.find(filter).populate("employeeId","employeeNumber firstName lastName departmentId").populate("requestedBy","name").populate("approvedBy","name").sort({startDate:-1}).limit(500));
+}catch(e){n(e);}});
+router.post("/leave-requests",allow("superadmin","head","hr_manager"),async(q,s,n)=>{try{
+ const d=z.object({employeeId:z.string(),leaveType:z.enum(["annual","sick","maternity","paternity","compassionate","unpaid","other"]),startDate:z.string(),endDate:z.string(),workingDays:z.coerce.number().int().positive().optional(),reason:z.string().optional(),contactDuringLeave:z.string().optional()}).parse(q.body);
+ if(!mongoose.isValidObjectId(d.employeeId)||!await Employee.exists({_id:d.employeeId,status:{$in:["active","on_leave"]}}))throw new Error("Select an active employee.");
+ const start=new Date(d.startDate),end=new Date(d.endDate);if(Number.isNaN(start.getTime())||Number.isNaN(end.getTime())||end<start)throw new Error("Leave end date must be on or after the start date.");
+ const overlap=await LeaveRequest.exists({employeeId:d.employeeId,status:{$in:["pending_approval","approved"]},startDate:{$lte:end},endDate:{$gte:start}});
+ if(overlap)throw new Error("This employee already has a pending or approved leave request overlapping those dates.");
+ const x=await LeaveRequest.create({...d,startDate:start,endDate:end,requestedBy:q.user._id,status:"pending_approval"});
+ await audit(q.user,"leave.requested","LeaveRequest",x._id,d.leaveType);s.status(201).json(x);
+}catch(e){n(e);}});
+router.patch("/leave-requests/:id/decision",allow("superadmin","head","hr_manager"),async(q,s,n)=>{try{
+ const d=z.object({decision:z.enum(["approved","rejected"]),decisionNote:z.string().optional()}).parse(q.body);
+ const x=await LeaveRequest.findById(q.params.id);if(!x||x.status!=="pending_approval")throw new Error("Leave request is not awaiting a decision.");
+ if(String(x.requestedBy)===String(q.user._id))throw new Error("Maker-checker rule: the requester cannot approve their own leave.");
+ x.status=d.decision;x.approvedBy=q.user._id;x.approvedAt=new Date();x.decisionNote=d.decisionNote||"";await x.save();
+ await audit(q.user,"leave."+d.decision,"LeaveRequest",x._id,x.leaveType);s.json(x);
+}catch(e){n(e);}});
+
+// Printable payslip data is available only after the payroll journal has been posted.
+router.get("/payroll-runs/:id/payslips",allow("superadmin","head","accountant","bursar","auditor","payroll_clerk"),async(q,s,n)=>{try{
+ const run=await PayrollRun.findById(q.params.id);if(!run||!["posted","paid"].includes(run.status))throw new Error("Payslips are available only for posted payroll runs.");
+ s.json({school:"Martin Luther King Jnr. Family of Schools",run:{number:run.number,period:run.period,currency:run.currency,status:run.status,postedAt:run.postedAt},payslips:run.lines.map(x=>({employeeId:x.employeeId,employeeNumber:x.employeeNumber,employeeName:x.employeeName,basicSalary:x.basicSalary,earnings:x.earnings,deductions:x.deductions,grossPay:x.grossPay,totalDeductions:x.totalDeductions,netPay:x.netPay}))});
+}catch(e){n(e);}});
+
+// Payroll payment batch settles the payroll payable liability against one selected bank account.
+router.get("/payroll-payment-batches",allow("superadmin","head","accountant","bursar","auditor","payroll_clerk"),async(_q,s,n)=>{try{s.json(await PayrollPaymentBatch.find().populate("payrollRunId","number period status").sort({createdAt:-1}).limit(300));}catch(e){n(e);}});
+router.post("/payroll-payment-batches",allow("superadmin","accountant","bursar","payroll_clerk"),async(q,s,n)=>{try{
+ const d=z.object({number:z.string().min(3),payrollRunId:z.string(),bankAccountCode:z.string().min(2)}).parse(q.body);
+ const run=await PayrollRun.findById(d.payrollRunId);if(!run||run.status!=="posted")throw new Error("Select a posted, unpaid payroll run.");
+ if(!await Account.exists({code:d.bankAccountCode,type:"asset",active:true}))throw new Error("Select an active bank asset account.");
+ const lines=run.lines.map(x=>({employeeId:x.employeeId,employeeNumber:x.employeeNumber,employeeName:x.employeeName,amount:x.netPay,paymentMethod:"bank_transfer"}));
+ const batch=await PayrollPaymentBatch.create({...d,period:run.period,currency:run.currency,payrollPayableAccountCode:run.payrollPayableAccountCode,lines,totalAmount:run.netTotal,createdBy:q.user._id,status:"pending_approval"});
+ await audit(q.user,"payroll_payment_batch.created","PayrollPaymentBatch",batch._id,batch.number);s.status(201).json(batch);
+}catch(e){n(e);}});
+router.patch("/payroll-payment-batches/:id/approve",allow("superadmin","head","accountant","bursar"),async(q,s,n)=>{try{
+ const batch=await PayrollPaymentBatch.findById(q.params.id);if(!batch||batch.status!=="pending_approval")throw new Error("Payment batch is not awaiting approval.");
+ if(String(batch.createdBy)===String(q.user._id))throw new Error("Maker-checker rule: you cannot approve a batch you created.");
+ batch.status="approved";batch.approvedBy=q.user._id;batch.approvedAt=new Date();await batch.save();
+ await audit(q.user,"payroll_payment_batch.approved","PayrollPaymentBatch",batch._id,batch.number);s.json(batch);
+}catch(e){n(e);}});
+router.post("/payroll-payment-batches/:id/pay",allow("superadmin","accountant","bursar"),async(q,s,n)=>{const session=await mongoose.startSession();try{
+ let result;await session.withTransaction(async()=>{
+  const batch=await PayrollPaymentBatch.findById(q.params.id).session(session);if(!batch||batch.status!=="approved")throw new Error("Only an approved payroll payment batch can be executed.");
+  const run=await PayrollRun.findById(batch.payrollRunId).session(session);if(!run||run.status!=="posted")throw new Error("The linked payroll run is no longer available for settlement.");
+  const bank=await Account.findOne({code:batch.bankAccountCode,type:"asset",active:true}).session(session);
+  const payable=await Account.findOne({code:batch.payrollPayableAccountCode,type:"liability",active:true}).session(session);
+  if(!bank||!payable)throw new Error("The selected bank or payroll payable account is inactive or missing.");
+  const total=Number(batch.totalAmount.toString()),lineTotal=batch.lines.reduce((v,x)=>v+Number(x.amount.toString()),0);
+  if(Math.abs(total-lineTotal)>0.005||Math.abs(total-Number(run.netTotal.toString()))>0.005)throw new Error("Payment batch total does not reconcile to the payroll run.");
+  const [journal]=await Journal.create([{number:"PAYSET-"+batch.number,date:new Date(),currency:batch.currency,sourceType:"payroll_payment_batch",sourceId:batch._id,description:"Payroll payment "+batch.period,lines:[{accountCode:payable.code,debit:dec(total.toFixed(2)),credit:dec("0.00"),description:"Settle net payroll payable"},{accountCode:bank.code,debit:dec("0.00"),credit:dec(total.toFixed(2)),description:"Payroll bank payment"}],createdBy:q.user._id}],{session});
+  const [txn]=await BankTransaction.create([{number:"PAYB-"+batch.number,bankAccountCode:bank.code,date:new Date(),direction:"payment",amount:dec(total.toFixed(2)),currency:batch.currency,reference:batch.number,description:"Payroll payment batch "+batch.number,contraAccountCode:payable.code,journalId:journal._id,createdBy:q.user._id}],{session});
+  batch.status="paid";batch.journalId=journal._id;batch.bankTransactionId=txn._id;batch.paidAt=new Date();batch.lines=batch.lines.map(x=>({...x.toObject(),paidAt:new Date(),paymentReference:x.paymentReference||batch.number}));await batch.save({session});
+  run.status="paid";await run.save({session});await audit(q.user,"payroll_payment_batch.paid","PayrollPaymentBatch",batch._id,batch.number,session);result={batch,journal,bankTransaction:txn};
  });
  s.json(result);
 }catch(e){n(e);}finally{await session.endSession();}});
