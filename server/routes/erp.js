@@ -106,7 +106,7 @@ router.patch("/payment-vouchers/:id/approve",allow("superadmin","bursar","head")
 router.post("/payment-vouchers/:id/pay",allow("superadmin","accountant","bursar"),async(q,s,n)=>{const session=await mongoose.startSession();try{
  let result;await session.withTransaction(async()=>{
   const v=await PaymentVoucher.findById(q.params.id).session(session);if(!v||v.status!=="approved")throw new Error("Only an approved payment voucher can be paid.");
-  const supplier=await Supplier.findById(v.supplierId).session(session);if(!supplier)throw new Error("Voucher supplier no longer exists.");
+  const supplier=await Supplier.findById(v.supplierId).session(session);if(!supplier)throw new Error("Voucher supplier no longer exists.");if(!v.billId)throw new Error("A supplier bill must be linked before payment so the AP balance can be settled correctly.");
   const cashCode=v.paymentMethod==="cash"?"1000":"1010";
   const cash=await Account.findOne({code:cashCode,type:"asset",active:true}).session(session);
   const ap=await Account.findOne({code:"2000",type:"liability",active:true}).session(session);
