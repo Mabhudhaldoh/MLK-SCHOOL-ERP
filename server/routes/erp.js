@@ -36,8 +36,8 @@ router.patch("/resource-allocations/:id/approve",allow("superadmin","accountant"
  }catch(e){n(e);}finally{await session.endSession();}});
 
 router.get("/dashboard",async(_q,s,n)=>{try{
- const [customers,suppliers,invoices,receipts,bills,vouchers,accounts]=await Promise.all([Customer.countDocuments(),Supplier.countDocuments(),Invoice.countDocuments(),Receipt.countDocuments(),SupplierBill.countDocuments(),PaymentVoucher.countDocuments(),Account.countDocuments()]);
- s.json({customers,suppliers,invoices,receipts,bills,vouchers,accounts});
+ const [students,guardians,classes,customers,suppliers,invoices,receipts,bills,vouchers,accounts]=await Promise.all([Student.countDocuments(),Guardian.countDocuments({active:true}),AcademicClass.countDocuments({active:true}),Customer.countDocuments(),Supplier.countDocuments(),Invoice.countDocuments(),Receipt.countDocuments(),SupplierBill.countDocuments(),PaymentVoucher.countDocuments(),Account.countDocuments()]);
+ s.json({students,guardians,classes,customers,suppliers,invoices,receipts,bills,vouchers,accounts});
  }catch(e){n(e);}});
 router.get("/accounts",async(_q,s,n)=>{try{s.json(await Account.find({active:true}).sort({code:1}));}catch(e){n(e);}});
 router.post("/accounts",allow("superadmin","accountant","bursar"),async(q,s,n)=>{try{
