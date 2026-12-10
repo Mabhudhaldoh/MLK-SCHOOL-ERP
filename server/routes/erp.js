@@ -543,4 +543,16 @@ router.post("/payroll-payment-batches/:id/pay",allow("superadmin","accountant","
  s.json(result);
 }catch(e){n(e);}finally{await session.endSession();}});
 
+
+router.get("/employee-history",allow("superadmin","head","accountant","auditor","hr_manager"),async(q,s,n)=>{try{
+ const filter={};if(q.query.employeeId&&mongoose.isValidObjectId(q.query.employeeId))filter.employeeId=q.query.employeeId;
+ s.json(await EmployeeHistory.find(filter).populate("employeeId","employeeNumber firstName lastName").populate("createdBy","name").sort({effectiveDate:-1,createdAt:-1}).limit(1000));
+}catch(e){n(e);}});
+router.post("/employee-history",allow("superadmin","head","accountant","hr_manager"),async(q,s,n)=>{try{
+ const d=z.object({employeeId:z.string(),eventType:z.enum(["salary_change","promotion","department_transfer","position_change","contract_change","status_change","disciplinary","training","note"]),effectiveDate:z.string(),previousValue:z.string().optional(),newValue:z.string().optional(),notes:z.string().min(3)}).parse(q.body);
+ if(!mongoose.isValidObjectId(d.employeeId)||!await Employee.exists({_id:d.employeeId}))throw new Error("Employee not found.");
+ const x=await EmployeeHistory.create({...d,effectiveDate:new Date(d.effectiveDate),createdBy:q.user._id});
+ await audit(q.user,"employee.history_recorded","EmployeeHistory",x._id,d.eventType);s.status(201).json(x);
+}catch(e){n(e);}});
+
 export default router;
