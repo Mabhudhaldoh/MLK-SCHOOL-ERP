@@ -9,13 +9,13 @@
 - Invoice posting with balanced double-entry journals and invoice paid-balance tracking.
 - Receipt allocation to a selected invoice, partial/full settlement status, currency checks and overpayment prevention.
 - Supplier bill posting to expense and AP control accounts.
-- Payment voucher submission, maker-checker approval, bill matching and controlled payment execution with a cash/bank-to-AP journal.
+- Payment voucher submission, maker-checker approval, bill matching and controlled payment execution with a cash/bank-to-AP journal.\n- Bank cashbook receipts and payments with double-entry journals.\n- Bank statement line capture and exact-match reconciliation by bank account, direction and amount.\n- Currency-aware trial balance generated from posted journal lines.
 
 ## Remaining work before production
 1. Extend accounts receivable: multi-invoice receipt allocation, credit notes, refunds, customer statements and ageing reports.
 2. Extend accounts payable: AP payment batches, supplier statements, remittance advice and supplier ageing.
-3. Add bank/cashbook transactions and bank statement capture with exact-match reconciliation controls.
-4. Add configurable budgets, department/cost-centre resource allocations, commitments, approvals and variance reports.
+3. Extend bank reconciliation with statement opening/closing balances, bulk CSV import, unmatched-item reports and reconciliation sign-off.
+4. Extend budgets with commitments, cost-centre reporting and budget-versus-actual variance reports.
 5. Add printable PDF invoices, official sequential receipts, payment vouchers and statements.
 6. Add accounting periods, controlled period close, reversal journals, exchange-rate tables and functional-currency reporting.
 7. Add procurement, purchase orders, goods received, stores, stock control and fixed assets.
