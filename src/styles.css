@@ -37,3 +37,11 @@
  .payslip{page-break-after:always;break-after:page;padding:12mm 8mm}
  .payslip:last-child{page-break-after:auto;break-after:auto}
 }
+
+/* School identity and document watermark */
+.school-logo{display:block;object-fit:contain;background:#fff}.login-logo{width:94px;height:94px;padding:5px;border-radius:14px}.sidebar-logo{width:48px;height:48px;padding:3px;border-radius:9px;flex:0 0 48px}.brand{align-items:center}.document-brand{display:flex;align-items:center;justify-content:center;gap:16px;margin-bottom:16px}.document-brand img{width:76px;height:76px;object-fit:contain}.document-brand h3{margin:0 0 5px}.document-brand p{margin:0}
+@media print{
+ .content{position:relative;isolation:isolate}
+ .content::before{content:"";position:fixed;inset:0;z-index:-1;pointer-events:none;background-image:url("../logo.png");background-repeat:no-repeat;background-position:center center;background-size:min(58vw,58vh);opacity:.065;print-color-adjust:exact;-webkit-print-color-adjust:exact}
+ .document-brand{break-inside:avoid}
+}
