@@ -20,3 +20,19 @@
 }
 
 .form-hint{grid-column:1/-1;margin:0 0 4px;color:#65738a;font-size:11px;line-height:1.5}
+
+.payslip{padding:22px 4px;border-bottom:1px dashed #9aa7b8;margin:12px 0 24px;break-after:page}
+.payslip:last-child{break-after:auto}
+.payslip h3{text-align:center;color:#172b4d;margin:0 0 6px}
+.payslip table{width:100%;border-collapse:collapse;margin:12px 0}
+.payslip th,.payslip td{padding:8px 10px;border-bottom:1px solid #e1e6ee;text-align:left}
+.payslip td:last-child,.payslip th:last-child{text-align:right}
+@media print{
+ body{background:#fff!important}
+ .sidebar,header,.panel-head .top-actions,.error-banner,footer,.quick,.form-actions{display:none!important}
+ .content{padding:0!important;margin:0!important}
+ .panel{box-shadow:none!important;border:0!important;padding:0!important}
+ .payslip-print{display:block!important}
+ .payslip{page-break-after:always;break-after:page;padding:12mm 8mm}
+ .payslip:last-child{page-break-after:auto;break-after:auto}
+}
