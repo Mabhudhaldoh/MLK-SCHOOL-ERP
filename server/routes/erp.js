@@ -401,7 +401,7 @@ router.post("/salary-components",allow("superadmin","head","accountant","hr_mana
 }catch(e){n(e);}});
 router.get("/employees",allow("superadmin","head","accountant","bursar","auditor","hr_manager","payroll_clerk"),async(q,s,n)=>{try{
  const f={};if(q.query.status)f.status=String(q.query.status);if(q.query.departmentId&&mongoose.isValidObjectId(q.query.departmentId))f.departmentId=q.query.departmentId;
- s.json(await Employee.find(f).populate("departmentId","code name").populate("positionId","code title").sort({employeeNumber:1}).limit(1000));
+ s.json(await Employee.find(f).select(q.user.role==="payroll_clerk"?"-nationalId -address -dateOfBirth":"").populate("departmentId","code name").populate("positionId","code title").sort({employeeNumber:1}).limit(1000));
 }catch(e){n(e);}});
 router.post("/employees",allow("superadmin","head","accountant","hr_manager"),async(q,s,n)=>{try{
  const d=z.object({employeeNumber:z.string().min(2),firstName:z.string().min(1),middleName:z.string().optional(),lastName:z.string().min(1),email:z.string().email().optional().or(z.literal("")),phone:z.string().optional(),address:z.string().optional(),nationalId:z.string().optional(),hireDate:z.string(),employmentType:z.enum(["permanent","contract","part_time","temporary"]),departmentId:z.string(),positionId:z.string().optional(),basicSalary:z.string(),currency:z.string().length(3),salaryExpenseAccountCode:z.string().min(2),payItems:z.string().optional()}).parse(q.body);
