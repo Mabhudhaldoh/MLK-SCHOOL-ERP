@@ -3,7 +3,7 @@ import mongoose from "mongoose";
 import {z} from "zod";
 import {connectDB} from "../lib/db.js";
 import {requireAuth,allow} from "../middleware/auth.js";
-import {Account,Customer,Supplier,Invoice,Receipt,SupplierBill,PaymentVoucher,Journal,AuditEvent,Budget,ResourceAllocation,BankTransaction,BankStatementLine} from "../models/index.js";
+import {Account,Customer,Supplier,Invoice,Receipt,SupplierBill,PaymentVoucher,Journal,AuditEvent,Budget,ResourceAllocation,BankTransaction,BankStatementLine,Guardian,AcademicClass,Student} from "../models/index.js";
 const router=Router();
 router.use(async(_q,_s,next)=>{try{await connectDB();next();}catch(e){next(e);}});
 router.use(requireAuth);
@@ -217,4 +217,29 @@ router.get("/reports/trial-balance",allow("superadmin","accountant","bursar","au
 
 router.get("/journals",allow("superadmin","accountant","bursar","auditor","head"),async(_q,s,n)=>{try{s.json(await Journal.find().sort({date:-1}).limit(300));}catch(e){n(e);}});
 router.get("/audit",allow("superadmin","accountant","bursar","auditor","head"),async(_q,s,n)=>{try{s.json(await AuditEvent.find().populate("actorId","name email").sort({occurredAt:-1}).limit(300));}catch(e){n(e);}});
-export default router;
+
+const schoolLevels={Infants:["ECD A","ECD B","Grade 1","Grade 2"],Junior:["Grade 3","Grade 4","Grade 5","Grade 6","Grade 7"],High:["Form 1","Form 2","Form 3","Form 4","Lower Six","Upper Six"]};
+router.get("/classes",async(q,s,n)=>{try{const f={};if(q.query.academicYear)f.academicYear=String(q.query.academicYear);if(q.query.school)f.school=String(q.query.school);s.json(await AcademicClass.find(f).sort({school:1,level:1,stream:1}).limit(500));}catch(e){n(e);}});
+router.post("/classes",allow("superadmin","head"),async(q,s,n)=>{try{
+ const d=z.object({school:z.enum(["Infants","Junior","High"]),level:z.string().min(2),stream:z.string().min(1).default("A"),academicYear:z.string().min(4),classTeacher:z.string().optional()}).parse(q.body);
+ if(!schoolLevels[d.school].includes(d.level))throw new Error("Select a valid level for the selected school.");
+ const c=await AcademicClass.create(d);await audit(q.user,"class.created","AcademicClass",c._id,d.school+" "+d.level+" "+d.stream);s.status(201).json(c);
+ }catch(e){n(e);}});
+router.get("/guardians",async(q,s,n)=>{try{const term=String(q.query.q||"");const f=term?{$or:[{firstName:{$regex:term,$options:"i"}},{lastName:{$regex:term,$options:"i"}},{phone:{$regex:term,$options:"i"}},{email:{$regex:term,$options:"i"}}]}:{active:true};s.json(await Guardian.find(f).sort({lastName:1,firstName:1}).limit(300));}catch(e){n(e);}});
+router.post("/guardians",allow("superadmin","head","finance_clerk","bursar"),async(q,s,n)=>{try{
+ const d=z.object({firstName:z.string().min(1),lastName:z.string().min(1),relationship:z.string().min(2),phone:z.string().min(5),alternatePhone:z.string().optional(),email:z.string().email().optional().or(z.literal("")),address:z.string().optional(),occupation:z.string().optional()}).parse(q.body);
+ const g=await Guardian.create(d);await audit(q.user,"guardian.created","Guardian",g._id,g.firstName+" "+g.lastName);s.status(201).json(g);
+}catch(e){n(e);}});
+router.get("/students",async(q,s,n)=>{try{
+ const f={};if(q.query.school)f.school=String(q.query.school);if(q.query.academicYear)f.academicYear=String(q.query.academicYear);if(q.query.status)f.enrolmentStatus=String(q.query.status);
+ const term=String(q.query.q||"");if(term)f.$or=[{admissionNumber:{$regex:term,$options:"i"}},{firstName:{$regex:term,$options:"i"}},{lastName:{$regex:term,$options:"i"}}];
+ s.json(await Student.find(f).populate("classId","school level stream academicYear").populate("guardianIds","firstName lastName relationship phone").sort({lastName:1,firstName:1}).limit(500));
+}catch(e){n(e);}});
+router.post("/students",allow("superadmin","head","finance_clerk","bursar"),async(q,s,n)=>{try{
+ const d=z.object({admissionNumber:z.string().min(2),firstName:z.string().min(1),middleName:z.string().optional(),lastName:z.string().min(1),dateOfBirth:z.string().optional(),sex:z.enum(["Female","Male","Not specified"]).default("Not specified"),school:z.enum(["Infants","Junior","High"]),level:z.string().min(2),stream:z.string().default("A"),classId:z.string().optional(),academicYear:z.string().min(4),enrolmentDate:z.string().optional(),enrolmentStatus:z.enum(["active","transferred","withdrawn","completed"]).default("active"),guardianIds:z.array(z.string()).default([]),previousSchool:z.string().optional()}).parse(q.body);
+ if(!schoolLevels[d.school].includes(d.level))throw new Error("Select a valid level for the selected school.");
+ let classRecord=null;if(d.classId){if(!mongoose.isValidObjectId(d.classId))throw new Error("Invalid class selection.");classRecord=await AcademicClass.findOne({_id:d.classId,school:d.school,level:d.level,academicYear:d.academicYear,active:true});if(!classRecord)throw new Error("Selected class does not match the student's school, level and academic year.");}
+ if(d.guardianIds.length){const valid=await Guardian.countDocuments({_id:{$in:d.guardianIds},active:true});if(valid!==new Set(d.guardianIds).size)throw new Error("One or more selected guardians are invalid.");}
+ const student=await Student.create({...d,admissionNumber:d.admissionNumber.toUpperCase(),createdBy:q.user._id});await audit(q.user,"student.enrolled","Student",student._id,student.admissionNumber);s.status(201).json(await Student.findById(student._id).populate("classId","school level stream academicYear").populate("guardianIds","firstName lastName relationship phone"));
+}catch(e){n(e);}});
+\nexport default router;
