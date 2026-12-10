@@ -245,6 +245,25 @@ router.post("/students",allow("superadmin","head","finance_clerk","bursar"),asyn
 }catch(e){n(e);}});
 
 
+router.get("/attendance/class-roster",allow("superadmin","head","finance_clerk","bursar","auditor"),async(q,s,n)=>{try{
+ const id=String(q.query.classId||"");if(!mongoose.isValidObjectId(id))throw new Error("Select a valid class.");
+ const cls=await AcademicClass.findById(id);if(!cls)throw new Error("Class not found.");
+ const students=await Student.find({classId:cls._id,enrolmentStatus:"active"}).select("admissionNumber firstName middleName lastName school level stream academicYear classId").sort({lastName:1,firstName:1});
+ s.json({class:cls,students});
+}catch(e){n(e);}});
+router.post("/attendance/class-roll-call",allow("superadmin","head","finance_clerk","bursar"),async(q,s,n)=>{try{
+ const d=z.object({classId:z.string(),date:z.string().regex(/^\d{4}-\d{2}-\d{2}$/),session:z.enum(["morning","afternoon","full_day"]).default("full_day"),records:z.array(z.object({studentId:z.string(),status:z.enum(["present","absent","late","excused"]),note:z.string().optional()})).min(1).max(250)}).parse(q.body);
+ if(!mongoose.isValidObjectId(d.classId))throw new Error("Select a valid class.");
+ const cls=await AcademicClass.findById(d.classId);if(!cls)throw new Error("Class not found.");
+ const ids=d.records.map(x=>x.studentId);if(ids.some(x=>!mongoose.isValidObjectId(x))||new Set(ids).size!==ids.length)throw new Error("The roll call contains an invalid or duplicate student.");
+ const students=await Student.find({_id:{$in:ids},classId:cls._id,enrolmentStatus:"active"}).select("_id admissionNumber");
+ if(students.length!==ids.length)throw new Error("Every selected student must be an active member of this class.");
+ const attendanceDate=new Date(d.date+"T00:00:00.000Z"),studentMap=new Map(students.map(x=>[String(x._id),x]));
+ const operations=d.records.map(x=>({updateOne:{filter:{studentId:x.studentId,attendanceDate,session:d.session},update:{$set:{classId:cls._id,status:x.status,note:x.note||"",markedBy:q.user._id}},upsert:true}}));
+ const result=await AttendanceRecord.bulkWrite(operations,{ordered:true});
+ for(const x of d.records){const student=studentMap.get(x.studentId);await audit(q.user,"attendance.roll_call_marked","AttendanceRecord",student._id,student.admissionNumber+" / "+d.date+" / "+x.status);}
+ s.status(200).json({classId:cls._id,date:d.date,session:d.session,submitted:d.records.length,created:result.upsertedCount||0,updated:result.modifiedCount||0,message:"Class roll call saved."});
+}catch(e){n(e);}});
 router.get("/attendance",allow("superadmin","head","finance_clerk","bursar","auditor"),async(q,s,n)=>{try{
  const f={};if(q.query.date){const date=String(q.query.date);if(!/^\d{4}-\d{2}-\d{2}$/.test(date))throw new Error("Use a date in YYYY-MM-DD format.");f.attendanceDate=new Date(date+"T00:00:00.000Z");}
  if(q.query.classId){if(!mongoose.isValidObjectId(String(q.query.classId)))throw new Error("Invalid class selection.");f.classId=q.query.classId;}
