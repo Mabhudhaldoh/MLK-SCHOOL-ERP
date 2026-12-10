@@ -382,7 +382,7 @@ router.post("/student-fees",allow("superadmin","head","finance_clerk","accountan
 
 // Human Resources: employee and organisational registers
 router.get("/departments",async(_q,s,n)=>{try{s.json(await Department.find().sort({name:1}));}catch(e){n(e);}});
-router.post("/departments",allow("superadmin","head","accountant"),async(q,s,n)=>{try{
+router.post("/departments",allow("superadmin","head","accountant","hr_manager"),async(q,s,n)=>{try{
  const d=z.object({code:z.string().min(2),name:z.string().min(2),description:z.string().optional()}).parse(q.body);
  const x=await Department.create(d);await audit(q.user,"department.created","Department",x._id,x.code);s.status(201).json(x);
 }catch(e){n(e);}});
@@ -399,7 +399,7 @@ router.post("/salary-components",allow("superadmin","head","accountant"),async(q
  if(!await Account.exists({code:d.accountCode,type:expected,active:true}))throw new Error("The selected account must be an active "+expected+" account.");
  const x=await SalaryComponent.create(d);await audit(q.user,"salary_component.created","SalaryComponent",x._id,x.code);s.status(201).json(x);
 }catch(e){n(e);}});
-router.get("/employees",allow("superadmin","head","accountant","bursar","auditor"),async(q,s,n)=>{try{
+router.get("/employees",allow("superadmin","head","accountant","bursar","auditor","hr_manager","payroll_clerk"),async(q,s,n)=>{try{
  const f={};if(q.query.status)f.status=String(q.query.status);if(q.query.departmentId&&mongoose.isValidObjectId(q.query.departmentId))f.departmentId=q.query.departmentId;
  s.json(await Employee.find(f).populate("departmentId","code name").populate("positionId","code title").sort({employeeNumber:1}).limit(1000));
 }catch(e){n(e);}});
