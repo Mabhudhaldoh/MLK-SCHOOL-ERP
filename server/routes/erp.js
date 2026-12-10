@@ -189,6 +189,23 @@ router.patch("/bank-statements/:id/match",allow("superadmin","accountant","bursa
  }catch(e){n(e);}finally{await session.endSession();}});
 
 
+
+router.get("/reports/financial-statements",allow("superadmin","accountant","bursar","auditor","head"),async(q,s,n)=>{try{
+ const match={status:"posted"};if(q.query.from||q.query.to){match.date={};if(q.query.from){const d=new Date(String(q.query.from));if(Number.isNaN(d.getTime()))throw new Error("Invalid report start date.");match.date.$gte=d;}if(q.query.to){const d=new Date(String(q.query.to));if(Number.isNaN(d.getTime()))throw new Error("Invalid report end date.");d.setHours(23,59,59,999);match.date.$lte=d;}}
+ const grouped=await Journal.aggregate([{$match:match},{$unwind:"$lines"},{$group:{_id:{accountCode:"$lines.accountCode",currency:"$currency"},debit:{$sum:{$toDouble:"$lines.debit"}},credit:{$sum:{$toDouble:"$lines.credit"}}}},{$sort:{"_id.accountCode":1}}]);
+ const accounts=await Account.find().lean(),byCode=new Map(accounts.map(a=>[a.code,a]));
+ const rows=[];const totals={};
+ for(const x of grouped){const a=byCode.get(x._id.accountCode)||{},currency=x._id.currency,debit=Number(x.debit),credit=Number(x.credit),type=a.type||"unknown";
+  const balance=type==="income"||type==="liability"||type==="equity"?credit-debit:debit-credit;
+  const statement=type==="income"?"Income Statement":type==="expense"?"Income Statement":["asset","liability","equity"].includes(type)?"Balance Sheet":"Other";
+  rows.push({statement,accountCode:x._id.accountCode,accountName:a.name||"Unknown account",accountType:type,currency,balance:Number(balance.toFixed(2))});
+  const t=totals[currency]||(totals[currency]={income:0,expenses:0,assets:0,liabilities:0,equity:0});
+  if(type==="income")t.income+=credit-debit;else if(type==="expense")t.expenses+=debit-credit;else if(type==="asset")t.assets+=debit-credit;else if(type==="liability")t.liabilities+=credit-debit;else if(type==="equity")t.equity+=credit-debit;
+ }
+ const summary=Object.fromEntries(Object.entries(totals).map(([currency,t])=>{const earnings=t.income-t.expenses;return [currency,{income:Number(t.income.toFixed(2)),expenses:Number(t.expenses.toFixed(2)),netIncome:Number(earnings.toFixed(2)),assets:Number(t.assets.toFixed(2)),liabilities:Number(t.liabilities.toFixed(2)),equity:Number(t.equity.toFixed(2)),equityIncludingCurrentEarnings:Number((t.equity+earnings).toFixed(2)),balanced:Math.abs(t.assets-t.liabilities-t.equity-earnings)<0.01};}));
+ s.json({from:q.query.from||null,to:q.query.to||new Date().toISOString().slice(0,10),rows,summary});
+ }catch(e){n(e);}});
+
 router.get("/reports/trial-balance",allow("superadmin","accountant","bursar","auditor","head"),async(q,s,n)=>{try{
  const match={status:"posted"};if(q.query.from||q.query.to){match.date={};if(q.query.from){const d=new Date(String(q.query.from));if(Number.isNaN(d.getTime()))throw new Error("Invalid report start date.");match.date.$gte=d;}if(q.query.to){const d=new Date(String(q.query.to));if(Number.isNaN(d.getTime()))throw new Error("Invalid report end date.");d.setHours(23,59,59,999);match.date.$lte=d;}}
  const grouped=await Journal.aggregate([{$match:match},{$unwind:"$lines"},{$group:{_id:{accountCode:"$lines.accountCode",currency:"$currency"},debit:{$sum:{$toDouble:"$lines.debit"}},credit:{$sum:{$toDouble:"$lines.credit"}}}},{$sort:{"_id.accountCode":1,"_id.currency":1}}]);
