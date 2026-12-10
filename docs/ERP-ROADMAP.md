@@ -65,3 +65,14 @@ Do not use the starter chart of accounts for live posting until the school's acc
 - Student fee invoices retain their fee-structure reference and a unique student/fee-structure index prevents repeat billing.
 - Student must be linked to a parent/customer account before fee billing; billing does not automatically post the invoice.
 - Fee invoices are posted through the existing invoice approval/posting flow; receipts use the existing invoice allocation process.
+
+## Human Resources and Payroll foundation
+- Employee register with unique employee numbers, employment type/status, department, optional position, hire date, monthly basic salary, currency and payroll expense account.
+- Department and job-position registers.
+- Configurable earning and deduction components linked to approved ledger accounts; each employee can be assigned fixed monthly pay items.
+- Monthly payroll run snapshots active employees by currency, calculates basic pay, configured earnings, deductions, gross and net totals.
+- Payroll runs require maker-checker approval; the creator cannot approve their own run.
+- Posting an approved payroll creates a balanced, immutable general-ledger journal: salary/earning expense debits, deduction-liability credits and net-payable credit.
+- Payroll roles include HR Manager and Payroll Clerk; posting remains restricted to authorised finance roles.
+- No statutory tax, pension, NSSA, medical aid, garnishment or other rates are assumed or hard-coded. Finance must validate current Zimbabwe statutory rules and configure approved deductions before live payroll.
+- Payroll payment execution, payslip PDF generation, leave management, timesheets, employee self-service and statutory filing remain subsequent phases.
