@@ -6,12 +6,14 @@
 - MongoDB models for users, accounts, customers, suppliers, invoices, receipts, supplier bills, payment vouchers, journals and audit events.
 - Starter chart of accounts and first administrator seed script.
 - Customer/supplier registers and draft document entry.
-- Explicit invoice posting and receipt posting with balanced double-entry journals.
-- Payment voucher submission and maker-checker approval.
+- Invoice posting with balanced double-entry journals and invoice paid-balance tracking.
+- Receipt allocation to a selected invoice, partial/full settlement status, currency checks and overpayment prevention.
+- Supplier bill posting to expense and AP control accounts.
+- Payment voucher submission, maker-checker approval, bill matching and controlled payment execution with a cash/bank-to-AP journal.
 
 ## Remaining work before production
-1. Complete accounts receivable: receipt allocation to one or more invoices, invoice balance calculations, credit notes, refunds, statements and ageing.
-2. Complete accounts payable: supplier bill posting, AP batches, voucher-to-bill matching, payment execution, supplier balances and remittances.
+1. Extend accounts receivable: multi-invoice receipt allocation, credit notes, refunds, customer statements and ageing reports.
+2. Extend accounts payable: AP payment batches, supplier statements, remittance advice and supplier ageing.
 3. Add bank/cashbook transactions and bank reconciliation.
 4. Add configurable budgets, department/cost-centre resource allocations, commitments, approvals and variance reports.
 5. Add printable PDF invoices, official sequential receipts, payment vouchers and statements.
