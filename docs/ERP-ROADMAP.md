@@ -76,3 +76,14 @@ Do not use the starter chart of accounts for live posting until the school's acc
 - Payroll roles include HR Manager and Payroll Clerk; posting remains restricted to authorised finance roles.
 - No statutory tax, pension, NSSA, medical aid, garnishment or other rates are assumed or hard-coded. Finance must validate current Zimbabwe statutory rules and configure approved deductions before live payroll.
 - Payroll payment execution, payslip PDF generation, leave management, timesheets, employee self-service and statutory filing remain subsequent phases.
+
+
+## HR & Payroll: next-stage operations
+- Employee history register: append-only records for salary changes, promotions, department/position transfers, contract/status changes, training and notes. These entries are audit history; they do not silently modify the employee master record.
+- Leave requests for annual, sick, maternity, paternity, compassionate, unpaid and other leave, with date validation, overlap prevention and maker-checker decisions.
+- Browser-printable payslips for posted payroll runs, with basic salary, configured earnings, gross pay, deductions and net pay.
+- Payroll payment batches created from a posted payroll run, using one selected active bank account and the payroll payable control account.
+- Payment batch approval prevents the creator from approving their own batch. Execution posts a balanced debit to payroll payable and credit to bank, records a cashbook/bank transaction, and marks the payroll run paid.
+- Leave is not automatically deducted from salary or used to pro-rate pay. Leave balances, statutory entitlements and payroll effects require approved HR policy configuration.
+- Payment batch currently represents a single bank-account settlement for the full net payroll. Individual employee bank transfer execution and bank file export are future enhancements.
+- Payslips are printable in the browser; downloadable PDF generation and employee self-service delivery remain future enhancements.
