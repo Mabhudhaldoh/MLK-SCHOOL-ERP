@@ -252,10 +252,62 @@ router.post("/fee-structures",allow("superadmin","head","accountant","bursar"),a
  if(!await Account.exists({code:d.incomeAccountCode,type:"income",active:true}))throw new Error("Select an active income account for fee revenue.");
  const f=await FeeStructure.create({...d,amount:dec(money(d.amount)),dueDate:d.dueDate||undefined,createdBy:q.user._id});await audit(q.user,"fee_structure.created","FeeStructure",f._id,f.code);s.status(201).json(f);
 }catch(e){n(e);}});
+async function feeBillingCandidates(fee,session){
+ const students=await Student.find({school:fee.school,level:fee.level,academicYear:fee.academicYear,enrolmentStatus:"active"}).sort({admissionNumber:1}).session(session||null);
+ const existing=await Invoice.find({feeStructureId:fee._id}).select("studentNumber").session(session||null);
+ const billed=new Set(existing.map(x=>x.studentNumber));
+ const eligible=[],excluded=[];
+ for(const student of students){
+  if(!student.customerId){excluded.push({studentNumber:student.admissionNumber,studentName:student.firstName+" "+student.lastName,reason:"No parent/customer account linked"});continue;}
+  if(billed.has(student.admissionNumber)){excluded.push({studentNumber:student.admissionNumber,studentName:student.firstName+" "+student.lastName,reason:"Already billed for this fee structure"});continue;}
+  eligible.push(student);
+ }
+ return {eligible,excluded};
+}
 router.get("/student-fees",async(q,s,n)=>{try{
  const f={studentNumber:{$exists:true,$ne:""}};if(q.query.studentNumber)f.studentNumber=String(q.query.studentNumber);if(q.query.status)f.status=String(q.query.status);
  s.json(await Invoice.find(f).populate("customerId","code name").sort({createdAt:-1}).limit(500));
 }catch(e){n(e);}});
+router.get("/student-fees/statements",allow("superadmin","head","finance_clerk","accountant","bursar","auditor"),async(q,s,n)=>{try{
+ const sf={};if(q.query.school)sf.school=String(q.query.school);if(q.query.academicYear)sf.academicYear=String(q.query.academicYear);
+ if(q.query.studentNumber)sf.admissionNumber=String(q.query.studentNumber);
+ const students=await Student.find(sf).select("admissionNumber firstName lastName school level academicYear customerId").populate("customerId","code name").lean();
+ const byNumber=new Map(students.map(x=>[x.admissionNumber,x]));
+ const f={studentNumber:{$in:students.map(x=>x.admissionNumber)}};
+ if(q.query.status)f.status=String(q.query.status);
+ const invoices=await Invoice.find(f).populate("customerId","code name").sort({studentNumber:1,issueDate:1,createdAt:1}).lean();
+ const totals={};
+ const rows=invoices.map(inv=>{
+  const student=byNumber.get(inv.studentNumber)||{};
+  const billed=Number(inv.total?.toString?.()??inv.total??0),paid=Number(inv.paidAmount?.toString?.()??inv.paidAmount??0),outstanding=Math.max(0,billed-paid);
+  const currency=inv.currency||"USD",t=totals[currency]||(totals[currency]={billed:0,paid:0,outstanding:0});
+  t.billed+=billed;t.paid+=paid;t.outstanding+=outstanding;
+  return {invoiceId:inv._id,invoiceNumber:inv.number,studentNumber:inv.studentNumber,studentName:inv.studentName,school:student.school||"",level:student.level||"",academicYear:student.academicYear||"",customer:inv.customerId?.name||"",customerCode:inv.customerId?.code||"",issueDate:inv.issueDate,dueDate:inv.dueDate,billed:Number(billed.toFixed(2)),paid:Number(paid.toFixed(2)),outstanding:Number(outstanding.toFixed(2)),currency,status:inv.status,overdue:!!(inv.dueDate&&new Date(inv.dueDate)<new Date()&&outstanding>0&&inv.status!=="draft"&&inv.status!=="void")};
+ });
+ const summary=Object.fromEntries(Object.entries(totals).map(([k,v])=>[k,Object.fromEntries(Object.entries(v).map(([key,value])=>[key,Number(value.toFixed(2))]))]));
+ s.json({count:rows.length,rows,totals:summary});
+}catch(e){n(e);}});
+router.get("/student-fees/bulk-preview",allow("superadmin","head","finance_clerk","accountant","bursar"),async(q,s,n)=>{try{
+ const id=String(q.query.feeStructureId||"");if(!mongoose.isValidObjectId(id))throw new Error("Select a valid fee structure.");
+ const fee=await FeeStructure.findOne({_id:id,active:true});if(!fee)throw new Error("Fee structure is not active.");
+ const {eligible,excluded}=await feeBillingCandidates(fee);
+ s.json({feeStructure:{id:fee._id,code:fee.code,name:fee.name,school:fee.school,level:fee.level,academicYear:fee.academicYear,amount:fee.amount.toString(),currency:fee.currency},eligibleCount:eligible.length,excludedCount:excluded.length,eligible:eligible.map(x=>({studentNumber:x.admissionNumber,studentName:x.firstName+" "+x.lastName})),excluded});
+}catch(e){n(e);}});
+router.post("/student-fees/bulk",allow("superadmin","head","finance_clerk","accountant","bursar"),async(q,s,n)=>{const session=await mongoose.startSession();try{
+ const d=z.object({feeStructureId:z.string(),invoicePrefix:z.string().min(2).max(16).regex(/^[A-Za-z0-9-]+$/),issueDate:z.string(),dueDate:z.string().optional()}).parse(q.body);
+ if(!mongoose.isValidObjectId(d.feeStructureId))throw new Error("Select a valid fee structure.");
+ let result;await session.withTransaction(async()=>{
+  const fee=await FeeStructure.findOne({_id:d.feeStructureId,active:true}).session(session);if(!fee)throw new Error("Fee structure is not active.");
+  const {eligible,excluded}=await feeBillingCandidates(fee,session);
+  const docs=eligible.map(student=>({number:d.invoicePrefix.toUpperCase()+"-"+student.admissionNumber,customerId:student.customerId,studentName:student.firstName+" "+student.lastName,studentNumber:student.admissionNumber,feeStructureId:fee._id,issueDate:new Date(d.issueDate),dueDate:d.dueDate?new Date(d.dueDate):fee.dueDate,currency:fee.currency,lines:[{description:fee.name,quantity:dec("1.00"),unitPrice:fee.amount,amount:fee.amount,accountCode:fee.incomeAccountCode}],total:fee.amount,createdBy:q.user._id,status:"draft"}));
+  if(docs.length){
+   const created=await Invoice.create(docs,{session});
+   for(const inv of created)await audit(q.user,"student_fee.bulk_billed","Invoice",inv._id,inv.studentNumber+" / "+fee.code,session);
+  }
+  result={created:docs.length,excluded,invoiceNumbers:docs.map(x=>x.number),status:"draft"};
+ });
+ s.status(201).json(result);
+}catch(e){n(e);}finally{await session.endSession();}});
 router.post("/student-fees",allow("superadmin","head","finance_clerk","accountant","bursar"),async(q,s,n)=>{try{
  const d=z.object({studentId:z.string(),feeStructureId:z.string(),invoiceNumber:z.string().min(3),issueDate:z.string(),dueDate:z.string().optional()}).parse(q.body);
  if(!mongoose.isValidObjectId(d.studentId)||!mongoose.isValidObjectId(d.feeStructureId))throw new Error("Select a valid student and fee structure.");
@@ -263,8 +315,8 @@ router.post("/student-fees",allow("superadmin","head","finance_clerk","accountan
  if(!student.customerId)throw new Error("Link this student to a parent/customer account before billing.");
  const fee=await FeeStructure.findOne({_id:d.feeStructureId,active:true});if(!fee)throw new Error("Fee structure is not active.");
  if(student.school!==fee.school||student.level!==fee.level||student.academicYear!==fee.academicYear)throw new Error("Fee structure does not match the student's school, level and academic year.");
- const amount=fee.amount.toString();
- const invoice=await Invoice.create({number:d.invoiceNumber,customerId:student.customerId,studentName:[student.firstName,student.lastName].join(" "),studentNumber:student.admissionNumber,issueDate:d.issueDate,dueDate:d.dueDate||fee.dueDate,currency:fee.currency,lines:[{description:fee.name,quantity:dec("1.00"),unitPrice:fee.amount,amount:fee.amount,accountCode:fee.incomeAccountCode}],total:fee.amount,createdBy:q.user._id,status:"draft"});
+ if(await Invoice.exists({feeStructureId:fee._id,studentNumber:student.admissionNumber}))throw new Error("This student has already been billed for this fee structure.");
+ const invoice=await Invoice.create({number:d.invoiceNumber,customerId:student.customerId,studentName:[student.firstName,student.lastName].join(" "),studentNumber:student.admissionNumber,feeStructureId:fee._id,issueDate:d.issueDate,dueDate:d.dueDate||fee.dueDate,currency:fee.currency,lines:[{description:fee.name,quantity:dec("1.00"),unitPrice:fee.amount,amount:fee.amount,accountCode:fee.incomeAccountCode}],total:fee.amount,createdBy:q.user._id,status:"draft"});
  await audit(q.user,"student_fee.billed","Invoice",invoice._id,student.admissionNumber+" / "+fee.name);s.status(201).json(invoice);
 }catch(e){n(e);}});
 
