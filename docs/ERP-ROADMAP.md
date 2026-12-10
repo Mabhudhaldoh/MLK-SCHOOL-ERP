@@ -25,7 +25,9 @@
 - Server validation for school-level combinations, class/year consistency and guardian references; audit events for new records.
 
 ## Attendance foundation
-- Daily attendance register for active students with date, session (morning, afternoon or full day), status (present, absent, late or excused) and optional note.\n- Class roll-call screen loads active learners, saves the whole register in one request and supports corrections without duplicate student/date/session records.\n- Attendance summary by student and class with date and class filters; rates are calculated per marked session, counting present and late as attended and excluding excused sessions.
+- Daily attendance register for active students with date, session (morning, afternoon or full day), status (present, absent, late or excused) and optional note.
+- Class roll-call screen loads active learners, saves the whole register in one request and supports corrections without duplicate student/date/session records.
+- Attendance summary by student and class with date and class filters; rates are calculated per marked session, counting present and late as attended and excluding excused sessions.
 - Attendance records are linked to the student and their current academic class, with audit events and duplicate-record protection per student/date/session.
 
 ## Remaining work before production
