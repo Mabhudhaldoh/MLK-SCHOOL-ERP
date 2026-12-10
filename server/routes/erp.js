@@ -42,7 +42,7 @@ router.post("/invoices/:id/post",allow("superadmin","accountant","bursar"),async
  for(const l of inv.lines){const a=await Account.findOne({code:l.accountCode,type:"income",active:true}).session(session);if(!a)throw new Error("Revenue account "+l.accountCode+" is missing or not an income account.");}
  const lines=[{accountCode:ar.code,debit:inv.total,credit:dec("0.00"),description:"Accounts receivable"} ,...inv.lines.map(l=>({accountCode:l.accountCode,debit:dec("0.00"),credit:l.amount,description:l.description}))];
  const journal=(await Journal.create([{number:"JRN-"+new mongoose.Types.ObjectId().toString(),date:inv.issueDate,currency:inv.currency,sourceType:"invoice",sourceId:inv._id,description:"Invoice "+inv.number,lines,createdBy:q.user._id}],{session}))[0];
- inv.status="posted";inv.postedAt=new Date();await inv.save({session});await audit(q.user,"invoice.posted","Invoice",inv._id,inv.number,session);result={invoice:inv,journal};
+ inv.status="posted";inv.paidAmount=dec("0.00");inv.postedAt=new Date();await inv.save({session});await audit(q.user,"invoice.posted","Invoice",inv._id,inv.number,session);result={invoice:inv,journal};
  });s.json(result);
  }catch(e){n(e);}finally{await session.endSession();}});
 router.get("/receipts",async(_q,s,n)=>{try{s.json(await Receipt.find().populate("customerId","code name").sort({receivedAt:-1}).limit(250));}catch(e){n(e);}});
@@ -53,7 +53,17 @@ router.post("/receipts",allow("superadmin","finance_clerk","accountant","bursar"
  const amount=money(d.amount),cashCode=d.method==="cash"?"1000":"1010";
  const cash=await Account.findOne({code:cashCode,active:true}).session(session),ar=await Account.findOne({code:"1100",active:true}).session(session);
  if(!cash||!ar)throw new Error("Configure cash/bank and receivables control accounts first.");
- if(d.invoiceId){const inv=await Invoice.findById(d.invoiceId).session(session);if(!inv||String(inv.customerId)!==d.customerId||inv.status!=="posted")throw new Error("Receipt invoice must be a posted invoice for this customer.");}
+ let allocatedInvoice=null;
+ if(d.invoiceId){
+  allocatedInvoice=await Invoice.findById(d.invoiceId).session(session);
+  if(!allocatedInvoice||String(allocatedInvoice.customerId)!==d.customerId||!["posted","part_paid"].includes(allocatedInvoice.status))throw new Error("Receipt invoice must be an outstanding invoice for this customer.");
+  if(allocatedInvoice.currency!==d.currency)throw new Error("Receipt and invoice currencies must match.");
+  const outstanding=Number(allocatedInvoice.total.toString())-Number((allocatedInvoice.paidAmount||dec("0.00")).toString());
+  if(Number(amount)>outstanding+0.000001)throw new Error("Receipt exceeds the invoice outstanding balance of "+outstanding.toFixed(2)+".");
+  allocatedInvoice.paidAmount=dec((Number((allocatedInvoice.paidAmount||dec("0.00")).toString())+Number(amount)).toFixed(2));
+  allocatedInvoice.status=Number(allocatedInvoice.paidAmount.toString())>=Number(allocatedInvoice.total.toString())?"paid":"part_paid";
+  await allocatedInvoice.save({session});
+ }
  const receipt=(await Receipt.create([{...d,amount:dec(amount),createdBy:q.user._id,postedAt:new Date()}],{session}))[0];
  const journal=(await Journal.create([{number:"JRN-"+new mongoose.Types.ObjectId().toString(),date:new Date(),currency:d.currency,sourceType:"receipt",sourceId:receipt._id,description:"Receipt "+d.number,lines:[{accountCode:cash.code,debit:dec(amount),credit:dec("0.00")},{accountCode:ar.code,debit:dec("0.00"),credit:dec(amount)}],createdBy:q.user._id}],{session}))[0];
  await audit(q.user,"receipt.posted","Receipt",receipt._id,receipt.number,session);result={receipt,journal};
@@ -66,6 +76,19 @@ router.post("/supplier-bills",allow("superadmin","accountant","bursar","procurem
  const bill=await SupplierBill.create({...d,amount:dec(money(d.amount)),issueDate:new Date(d.issueDate),dueDate:d.dueDate?new Date(d.dueDate):undefined,createdBy:q.user._id});
  await audit(q.user,"supplier_bill.created","SupplierBill",bill._id,bill.number);s.status(201).json(bill);
  }catch(e){n(e);}});
+
+// Post a supplier bill to the expense and accounts-payable control accounts.
+router.post("/supplier-bills/:id/post",allow("superadmin","accountant","bursar"),async(q,s,n)=>{const session=await mongoose.startSession();try{
+ let result;await session.withTransaction(async()=>{
+  const bill=await SupplierBill.findById(q.params.id).session(session);if(!bill||bill.status!=="draft")throw new Error("Only a draft supplier bill can be posted.");
+  const expense=await Account.findOne({code:bill.expenseAccountCode,type:"expense",active:true}).session(session);
+  const ap=await Account.findOne({code:"2000",type:"liability",active:true}).session(session);
+  if(!expense||!ap)throw new Error("Configure the expense account and accounts-payable control account 2000.");
+  const journal=(await Journal.create([{number:"JRN-"+new mongoose.Types.ObjectId().toString(),date:bill.issueDate,currency:bill.currency,sourceType:"supplier_bill",sourceId:bill._id,description:"Supplier bill "+bill.number,lines:[{accountCode:expense.code,debit:bill.amount,credit:dec("0.00"),description:bill.description},{accountCode:ap.code,debit:dec("0.00"),credit:bill.amount,description:"Accounts payable"}],createdBy:q.user._id}],{session}))[0];
+  bill.status="posted";bill.postedAt=new Date();await bill.save({session});await audit(q.user,"supplier_bill.posted","SupplierBill",bill._id,bill.number,session);result={bill,journal};
+ });s.json(result);
+ }catch(e){n(e);}finally{await session.endSession();}});
+
 router.get("/payment-vouchers",async(_q,s,n)=>{try{s.json(await PaymentVoucher.find().populate("supplierId","code name").sort({createdAt:-1}).limit(250));}catch(e){n(e);}});
 router.post("/payment-vouchers",allow("superadmin","accountant","bursar","procurement"),async(q,s,n)=>{try{
  const d=z.object({number:z.string().min(3),supplierId:z.string(),billId:z.string().optional(),amount:z.string(),currency:z.string().length(3).default("USD"),paymentMethod:z.enum(["cash","bank_transfer","cheque","other"])}).parse(q.body);
@@ -78,6 +101,29 @@ router.patch("/payment-vouchers/:id/approve",allow("superadmin","bursar","head")
  if(String(v.requestedBy)===String(q.user._id))return s.status(403).json({message:"Maker-checker rule: you cannot approve your own voucher."});
  v.status="approved";v.approvedBy=q.user._id;await v.save();await audit(q.user,"payment_voucher.approved","PaymentVoucher",v._id,v.number);s.json(v);
  }catch(e){n(e);}});
+
+// Execute an approved voucher: create the cash/bank-to-AP journal and mark it paid.
+router.post("/payment-vouchers/:id/pay",allow("superadmin","accountant","bursar"),async(q,s,n)=>{const session=await mongoose.startSession();try{
+ let result;await session.withTransaction(async()=>{
+  const v=await PaymentVoucher.findById(q.params.id).session(session);if(!v||v.status!=="approved")throw new Error("Only an approved payment voucher can be paid.");
+  const supplier=await Supplier.findById(v.supplierId).session(session);if(!supplier)throw new Error("Voucher supplier no longer exists.");
+  const cashCode=v.paymentMethod==="cash"?"1000":"1010";
+  const cash=await Account.findOne({code:cashCode,type:"asset",active:true}).session(session);
+  const ap=await Account.findOne({code:"2000",type:"liability",active:true}).session(session);
+  if(!cash||!ap)throw new Error("Configure cash/bank account and accounts-payable control account 2000.");
+  if(v.billId){
+   const bill=await SupplierBill.findById(v.billId).session(session);
+   if(!bill||String(bill.supplierId)!==String(v.supplierId)||!["posted","part_paid"].includes(bill.status))throw new Error("Select an outstanding posted bill for this supplier.");
+   if(bill.currency!==v.currency)throw new Error("Voucher and bill currencies must match.");
+   const paid=Number((bill.paidAmount||dec("0.00")).toString()),due=Number(bill.amount.toString())-paid;
+   if(Number(v.amount.toString())>due+0.000001)throw new Error("Payment exceeds the bill outstanding balance of "+due.toFixed(2)+".");
+   bill.paidAmount=dec((paid+Number(v.amount.toString())).toFixed(2));bill.status=Number(bill.paidAmount.toString())>=Number(bill.amount.toString())?"paid":"part_paid";await bill.save({session});
+  }
+  const journal=(await Journal.create([{number:"JRN-"+new mongoose.Types.ObjectId().toString(),date:new Date(),currency:v.currency,sourceType:"payment_voucher",sourceId:v._id,description:"Payment voucher "+v.number,lines:[{accountCode:ap.code,debit:v.amount,credit:dec("0.00"),description:"Accounts payable settlement"},{accountCode:cash.code,debit:dec("0.00"),credit:v.amount,description:"Cash/bank payment"}],createdBy:q.user._id}],{session}))[0];
+  v.status="paid";v.paidAt=new Date();v.paymentReference=String(q.body?.paymentReference||"");await v.save({session});await audit(q.user,"payment_voucher.paid","PaymentVoucher",v._id,v.number,session);result={voucher:v,journal};
+ });s.json(result);
+ }catch(e){n(e);}finally{await session.endSession();}});
+
 router.get("/journals",allow("superadmin","accountant","bursar","auditor","head"),async(_q,s,n)=>{try{s.json(await Journal.find().sort({date:-1}).limit(300));}catch(e){n(e);}});
 router.get("/audit",allow("superadmin","accountant","bursar","auditor","head"),async(_q,s,n)=>{try{s.json(await AuditEvent.find().populate("actorId","name email").sort({occurredAt:-1}).limit(300));}catch(e){n(e);}});
 export default router;
