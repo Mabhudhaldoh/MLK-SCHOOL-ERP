@@ -248,8 +248,10 @@ router.post("/students",allow("superadmin","head","finance_clerk","bursar"),asyn
 router.get("/attendance/class-roster",allow("superadmin","head","finance_clerk","bursar","auditor"),async(q,s,n)=>{try{
  const id=String(q.query.classId||"");if(!mongoose.isValidObjectId(id))throw new Error("Select a valid class.");
  const cls=await AcademicClass.findById(id);if(!cls)throw new Error("Class not found.");
+ const date=String(q.query.date||"");const session=String(q.query.session||"full_day");if(date&&!/^\d{4}-\d{2}-\d{2}$/.test(date))throw new Error("Use a date in YYYY-MM-DD format.");if(!["morning","afternoon","full_day"].includes(session))throw new Error("Invalid attendance session.");
  const students=await Student.find({classId:cls._id,enrolmentStatus:"active"}).select("admissionNumber firstName middleName lastName school level stream academicYear classId").sort({lastName:1,firstName:1});
- s.json({class:cls,students});
+ const existing=date?await AttendanceRecord.find({classId:cls._id,attendanceDate:new Date(date+"T00:00:00.000Z"),session}).select("studentId status note"):[];const marked=new Map(existing.map(x=>[String(x.studentId),x]));
+ s.json({class:cls,students:students.map(x=>{const a=marked.get(String(x._id));return {...x.toObject(),status:a?.status||"present",note:a?.note||""};})});
 }catch(e){n(e);}});
 router.post("/attendance/class-roll-call",allow("superadmin","head","finance_clerk","bursar"),async(q,s,n)=>{try{
  const d=z.object({classId:z.string(),date:z.string().regex(/^\d{4}-\d{2}-\d{2}$/),session:z.enum(["morning","afternoon","full_day"]).default("full_day"),records:z.array(z.object({studentId:z.string(),status:z.enum(["present","absent","late","excused"]),note:z.string().optional()})).min(1).max(250)}).parse(q.body);
