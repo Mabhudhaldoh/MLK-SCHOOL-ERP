@@ -3,7 +3,7 @@ import mongoose from "mongoose";
 import {z} from "zod";
 import {connectDB} from "../lib/db.js";
 import {requireAuth,allow} from "../middleware/auth.js";
-import {Account,Customer,Supplier,Invoice,Receipt,SupplierBill,PaymentVoucher,Journal,AuditEvent,Budget,ResourceAllocation} from "../models/index.js";
+import {Account,Customer,Supplier,Invoice,Receipt,SupplierBill,PaymentVoucher,Journal,AuditEvent,Budget,ResourceAllocation,BankTransaction,BankStatementLine} from "../models/index.js";
 const router=Router();
 router.use(async(_q,_s,next)=>{try{await connectDB();next();}catch(e){next(e);}});
 router.use(requireAuth);
@@ -146,6 +146,45 @@ router.post("/payment-vouchers/:id/pay",allow("superadmin","accountant","bursar"
   }
   const journal=(await Journal.create([{number:"JRN-"+new mongoose.Types.ObjectId().toString(),date:new Date(),currency:v.currency,sourceType:"payment_voucher",sourceId:v._id,description:"Payment voucher "+v.number,lines:[{accountCode:ap.code,debit:v.amount,credit:dec("0.00"),description:"Accounts payable settlement"},{accountCode:cash.code,debit:dec("0.00"),credit:v.amount,description:"Cash/bank payment"}],createdBy:q.user._id}],{session}))[0];
   v.status="paid";v.paidAt=new Date();v.paymentReference=String(q.body?.paymentReference||"");await v.save({session});await audit(q.user,"payment_voucher.paid","PaymentVoucher",v._id,v.number,session);result={voucher:v,journal};
+ });s.json(result);
+ }catch(e){n(e);}finally{await session.endSession();}});
+
+
+router.get("/cashbook",allow("superadmin","accountant","bursar","auditor","head"),async(q,s,n)=>{try{
+ const filter={};if(q.query.account)filter.bankAccountCode=String(q.query.account);
+ s.json(await BankTransaction.find(filter).sort({date:-1,createdAt:-1}).limit(500));
+ }catch(e){n(e);}});
+router.post("/cashbook",allow("superadmin","accountant","bursar"),async(q,s,n)=>{const session=await mongoose.startSession();try{
+ let result;await session.withTransaction(async()=>{
+ const d=z.object({number:z.string().min(3),bankAccountCode:z.string().min(2),date:z.string(),direction:z.enum(["receipt","payment"]),amount:z.string(),currency:z.string().length(3).default("USD"),reference:z.string().optional(),description:z.string().min(3),contraAccountCode:z.string().min(2)}).parse(q.body);
+ const amount=dec(money(d.amount));
+ const bank=await Account.findOne({code:d.bankAccountCode,type:"asset",active:true}).session(session);
+ const contra=await Account.findOne({code:d.contraAccountCode,active:true}).session(session);
+ if(!bank||!contra||bank.code===contra.code)throw new Error("Choose an active bank asset account and a different active contra account.");
+ const lines=d.direction==="receipt"?[{accountCode:bank.code,debit:amount,credit:dec("0.00"),description:"Bank receipt"},{accountCode:contra.code,debit:dec("0.00"),credit:amount,description:d.description}]:[{accountCode:contra.code,debit:amount,credit:dec("0.00"),description:d.description},{accountCode:bank.code,debit:dec("0.00"),credit:amount,description:"Bank payment"}];
+ const journal=(await Journal.create([{number:"JRN-"+new mongoose.Types.ObjectId().toString(),date:new Date(d.date),currency:d.currency,sourceType:"cashbook",description:d.description,lines,createdBy:q.user._id}],{session}))[0];
+ const txn=(await BankTransaction.create([{...d,amount,journalId:journal._id,createdBy:q.user._id}],{session}))[0];
+ await audit(q.user,"cashbook.transaction_posted","BankTransaction",txn._id,txn.number,session);result={transaction:txn,journal};
+ });s.status(201).json(result);
+ }catch(e){n(e);}finally{await session.endSession();}});
+router.get("/bank-statements",allow("superadmin","accountant","bursar","auditor","head"),async(q,s,n)=>{try{
+ const filter={};if(q.query.account)filter.bankAccountCode=String(q.query.account);
+ s.json(await BankStatementLine.find(filter).sort({statementDate:-1,createdAt:-1}).limit(500));
+ }catch(e){n(e);}});
+router.post("/bank-statements",allow("superadmin","accountant","bursar"),async(q,s,n)=>{try{
+ const d=z.object({bankAccountCode:z.string().min(2),statementDate:z.string(),direction:z.enum(["receipt","payment"]),amount:z.string(),reference:z.string().optional(),description:z.string().optional()}).parse(q.body);
+ if(!await Account.exists({code:d.bankAccountCode,type:"asset",active:true}))throw new Error("Choose an active bank asset account.");
+ const line=await BankStatementLine.create({...d,statementDate:new Date(d.statementDate),amount:dec(money(d.amount))});
+ await audit(q.user,"bank_statement.line_imported","BankStatementLine",line._id,line.reference||"Statement line");s.status(201).json(line);
+ }catch(e){n(e);}});
+router.patch("/bank-statements/:id/match",allow("superadmin","accountant","bursar"),async(q,s,n)=>{const session=await mongoose.startSession();try{
+ let result;await session.withTransaction(async()=>{
+ const line=await BankStatementLine.findById(q.params.id).session(session);if(!line||line.status!=="unmatched")throw new Error("Statement line is already matched or does not exist.");
+ const txn=await BankTransaction.findById(q.body.transactionId).session(session);if(!txn||txn.status!=="unreconciled")throw new Error("Choose an unreconciled cashbook transaction.");
+ if(txn.bankAccountCode!==line.bankAccountCode||txn.direction!==line.direction||txn.amount.toString()!==line.amount.toString())throw new Error("Bank account, direction and amount must match exactly.");
+ line.status="matched";line.matchedTransactionId=txn._id;line.matchedAt=new Date();line.matchedBy=q.user._id;
+ txn.status="reconciled";txn.reconciledAt=new Date();txn.reconciledBy=q.user._id;
+ await line.save({session});await txn.save({session});await audit(q.user,"bank_statement.line_matched","BankStatementLine",line._id,txn.number,session);result={statementLine:line,transaction:txn};
  });s.json(result);
  }catch(e){n(e);}finally{await session.endSession();}});
 
