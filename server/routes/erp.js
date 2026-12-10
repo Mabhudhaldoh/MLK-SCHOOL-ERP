@@ -3,7 +3,7 @@ import mongoose from "mongoose";
 import {z} from "zod";
 import {connectDB} from "../lib/db.js";
 import {requireAuth,allow} from "../middleware/auth.js";
-import {Account,Customer,Supplier,Invoice,Receipt,SupplierBill,PaymentVoucher,Journal,AuditEvent,Budget,ResourceAllocation,BankTransaction,BankStatementLine,Guardian,AcademicClass,Student,AttendanceRecord,FeeStructure} from "../models/index.js";
+import {Account,Customer,Supplier,Invoice,Receipt,SupplierBill,PaymentVoucher,Journal,AuditEvent,Budget,ResourceAllocation,BankTransaction,BankStatementLine,Guardian,AcademicClass,Student,AttendanceRecord,FeeStructure,Department,JobPosition,Employee,SalaryComponent,PayrollRun} from "../models/index.js";
 const router=Router();
 router.use(async(_q,_s,next)=>{try{await connectDB();next();}catch(e){next(e);}});
 router.use(requireAuth);
@@ -377,5 +377,95 @@ router.post("/student-fees",allow("superadmin","head","finance_clerk","accountan
  const invoice=await Invoice.create({number:d.invoiceNumber,customerId:student.customerId,studentName:[student.firstName,student.lastName].join(" "),studentNumber:student.admissionNumber,feeStructureId:fee._id,issueDate:d.issueDate,dueDate:d.dueDate||fee.dueDate,currency:fee.currency,lines:[{description:fee.name,quantity:dec("1.00"),unitPrice:fee.amount,amount:fee.amount,accountCode:fee.incomeAccountCode}],total:fee.amount,createdBy:q.user._id,status:"draft"});
  await audit(q.user,"student_fee.billed","Invoice",invoice._id,student.admissionNumber+" / "+fee.name);s.status(201).json(invoice);
 }catch(e){n(e);}});
+
+
+
+// Human Resources: employee and organisational registers
+router.get("/departments",async(_q,s,n)=>{try{s.json(await Department.find().sort({name:1}));}catch(e){n(e);}});
+router.post("/departments",allow("superadmin","head","accountant"),async(q,s,n)=>{try{
+ const d=z.object({code:z.string().min(2),name:z.string().min(2),description:z.string().optional()}).parse(q.body);
+ const x=await Department.create(d);await audit(q.user,"department.created","Department",x._id,x.code);s.status(201).json(x);
+}catch(e){n(e);}});
+router.get("/job-positions",async(_q,s,n)=>{try{s.json(await JobPosition.find().populate("departmentId","code name").sort({title:1}));}catch(e){n(e);}});
+router.post("/job-positions",allow("superadmin","head","accountant"),async(q,s,n)=>{try{
+ const d=z.object({code:z.string().min(2),title:z.string().min(2),departmentId:z.string(),description:z.string().optional()}).parse(q.body);
+ if(!mongoose.isValidObjectId(d.departmentId)||!await Department.exists({_id:d.departmentId,active:true}))throw new Error("Select an active department.");
+ const x=await JobPosition.create(d);await audit(q.user,"job_position.created","JobPosition",x._id,x.code);s.status(201).json(x);
+}catch(e){n(e);}});
+router.get("/salary-components",async(_q,s,n)=>{try{s.json(await SalaryComponent.find().sort({type:1,name:1}));}catch(e){n(e);}});
+router.post("/salary-components",allow("superadmin","head","accountant"),async(q,s,n)=>{try{
+ const d=z.object({code:z.string().min(2),name:z.string().min(2),type:z.enum(["earning","deduction"]),accountCode:z.string().min(2),description:z.string().optional()}).parse(q.body);
+ const expected=d.type==="earning"?"expense":"liability";
+ if(!await Account.exists({code:d.accountCode,type:expected,active:true}))throw new Error("The selected account must be an active "+expected+" account.");
+ const x=await SalaryComponent.create(d);await audit(q.user,"salary_component.created","SalaryComponent",x._id,x.code);s.status(201).json(x);
+}catch(e){n(e);}});
+router.get("/employees",allow("superadmin","head","accountant","bursar","auditor"),async(q,s,n)=>{try{
+ const f={};if(q.query.status)f.status=String(q.query.status);if(q.query.departmentId&&mongoose.isValidObjectId(q.query.departmentId))f.departmentId=q.query.departmentId;
+ s.json(await Employee.find(f).populate("departmentId","code name").populate("positionId","code title").sort({employeeNumber:1}).limit(1000));
+}catch(e){n(e);}});
+router.post("/employees",allow("superadmin","head","accountant"),async(q,s,n)=>{try{
+ const d=z.object({employeeNumber:z.string().min(2),firstName:z.string().min(1),middleName:z.string().optional(),lastName:z.string().min(1),email:z.string().email().optional().or(z.literal("")),phone:z.string().optional(),address:z.string().optional(),nationalId:z.string().optional(),hireDate:z.string(),employmentType:z.enum(["permanent","contract","part_time","temporary"]),departmentId:z.string(),positionId:z.string().optional(),basicSalary:z.string(),currency:z.string().length(3),salaryExpenseAccountCode:z.string().min(2)}).parse(q.body);
+ if(!mongoose.isValidObjectId(d.departmentId)||!await Department.exists({_id:d.departmentId,active:true}))throw new Error("Select an active department.");
+ if(d.positionId&&(!mongoose.isValidObjectId(d.positionId)||!await JobPosition.exists({_id:d.positionId,departmentId:d.departmentId,active:true})))throw new Error("Position must belong to the selected department.");
+ if(!await Account.exists({code:d.salaryExpenseAccountCode,type:"expense",active:true}))throw new Error("Select an active salary expense account.");
+ const x=await Employee.create({...d,basicSalary:dec(money(d.basicSalary)),createdBy:q.user._id});await audit(q.user,"employee.created","Employee",x._id,x.employeeNumber);s.status(201).json(x);
+}catch(e){n(e);}});
+router.patch("/employees/:id/status",allow("superadmin","head","accountant"),async(q,s,n)=>{try{
+ const d=z.object({status:z.enum(["active","on_leave","suspended","terminated"])}).parse(q.body);
+ const x=await Employee.findByIdAndUpdate(q.params.id,{status:d.status},{new:true});if(!x)throw new Error("Employee not found.");
+ await audit(q.user,"employee.status_changed","Employee",x._id,x.employeeNumber+" → "+d.status);s.json(x);
+}catch(e){n(e);}});
+
+// Payroll is calculated from the employee's approved monthly pay and assigned pay items.
+// Statutory rates are intentionally not hard-coded: configured deductions must be reviewed by Finance.
+router.get("/payroll-runs",allow("superadmin","head","accountant","bursar","auditor"),async(_q,s,n)=>{try{s.json(await PayrollRun.find().sort({period:-1,createdAt:-1}).limit(300));}catch(e){n(e);}});
+router.post("/payroll-runs",allow("superadmin","accountant","bursar"),async(q,s,n)=>{try{
+ const d=z.object({number:z.string().min(3),period:z.string().regex(/^\\d{4}-(0[1-9]|1[0-2])$/),currency:z.string().length(3),payrollPayableAccountCode:z.string().min(2)}).parse(q.body);
+ if(!await Account.exists({code:d.payrollPayableAccountCode,type:"liability",active:true}))throw new Error("Select an active payroll payable liability account.");
+ const employees=await Employee.find({status:"active",currency:d.currency}).populate("payItems.componentId");
+ if(!employees.length)throw new Error("No active employees found for this currency.");
+ const lines=employees.map(emp=>{
+  const earnings=[],deductions=[];let gross=Number(emp.basicSalary.toString()),deduct=0;
+  for(const item of emp.payItems||[]){const comp=item.componentId;if(!comp||!comp.active)throw new Error("An employee has an inactive or missing salary component.");
+   const amount=Number(item.amount.toString());if(!(amount>0))throw new Error("Invalid pay item amount.");
+   const row={componentCode:comp.code,name:comp.name,amount:dec(amount.toFixed(2))};
+   if(comp.type==="earning"){earnings.push(row);gross+=amount;}else{deductions.push(row);deduct+=amount;}
+  }
+  if(deduct>=gross)throw new Error("Deductions must be less than gross pay for "+emp.employeeNumber+".");
+  return {employeeId:emp._id,employeeNumber:emp.employeeNumber,employeeName:emp.firstName+" "+emp.lastName,basicSalary:emp.basicSalary,earnings,deductions,grossPay:dec(gross.toFixed(2)),totalDeductions:dec(deduct.toFixed(2)),netPay:dec((gross-deduct).toFixed(2))};
+ });
+ const sum=k=>lines.reduce((v,x)=>v+Number(x[k].toString()),0).toFixed(2);
+ const run=await PayrollRun.create({...d,lines,grossTotal:dec(sum("grossPay")),deductionTotal:dec(sum("totalDeductions")),netTotal:dec(sum("netPay")),createdBy:q.user._id,status:"pending_approval"});
+ await audit(q.user,"payroll_run.created","PayrollRun",run._id,run.number+" / "+run.period);s.status(201).json(run);
+}catch(e){n(e);}});
+router.patch("/payroll-runs/:id/approve",allow("superadmin","head","accountant"),async(q,s,n)=>{try{
+ const run=await PayrollRun.findById(q.params.id);if(!run||run.status!=="pending_approval")throw new Error("Payroll run is not awaiting approval.");
+ if(String(run.createdBy)===String(q.user._id))throw new Error("Maker-checker rule: you cannot approve a payroll run you created.");
+ run.status="approved";run.approvedBy=q.user._id;run.approvedAt=new Date();await run.save();
+ await audit(q.user,"payroll_run.approved","PayrollRun",run._id,run.number);s.json(run);
+}catch(e){n(e);}});
+router.post("/payroll-runs/:id/post",allow("superadmin","accountant"),async(q,s,n)=>{const session=await mongoose.startSession();try{
+ let result;await session.withTransaction(async()=>{
+  const run=await PayrollRun.findById(q.params.id).session(session);if(!run||run.status!=="approved")throw new Error("Only an approved payroll run can be posted.");
+  const debitMap=new Map(),creditMap=new Map();
+  for(const line of run.lines){
+   const emp=await Employee.findById(line.employeeId).session(session);if(!emp)throw new Error("An employee in this payroll no longer exists.");
+   const add=(map,code,value)=>map.set(code,(map.has(code)?map.get(code):0)+Number(value.toString()));
+   add(debitMap,emp.salaryExpenseAccountCode,line.basicSalary);
+   for(const item of line.earnings){const comp=await SalaryComponent.findOne({code:item.componentCode,type:"earning",active:true}).session(session);if(!comp)throw new Error("Earning component "+item.componentCode+" is inactive or missing.");add(debitMap,comp.accountCode,item.amount);}
+   for(const item of line.deductions){const comp=await SalaryComponent.findOne({code:item.componentCode,type:"deduction",active:true}).session(session);if(!comp)throw new Error("Deduction component "+item.componentCode+" is inactive or missing.");add(creditMap,comp.accountCode,item.amount);}
+   add(creditMap,run.payrollPayableAccountCode,line.netPay);
+  }
+  const codes=[...new Set([...debitMap.keys(),...creditMap.keys()])];
+  for(const code of codes)if(!await Account.exists({code,active:true}).session(session))throw new Error("Payroll account "+code+" is inactive or missing.");
+  const lines=[...debitMap].map(([accountCode,v])=>({accountCode,debit:dec(v.toFixed(2)),credit:dec("0.00"),description:"Payroll expense "+run.period})).concat([...creditMap].map(([accountCode,v])=>({accountCode,debit:dec("0.00"),credit:dec(v.toFixed(2)),description:"Payroll liabilities "+run.period})));
+  const debit=[...debitMap.values()].reduce((a,b)=>a+b,0),credit=[...creditMap.values()].reduce((a,b)=>a+b,0);
+  if(Math.abs(debit-credit)>0.005)throw new Error("Payroll journal is not balanced.");
+  const [journal]=await Journal.create([{number:"PAY-"+run.number,date:new Date(run.period+"-01T00:00:00.000Z"),currency:run.currency,sourceType:"payroll",sourceId:run._id,description:"Payroll "+run.period,lines,status:"posted",createdBy:q.user._id}],{session});
+  run.status="posted";run.journalId=journal._id;run.postedAt=new Date();await run.save({session});
+  await audit(q.user,"payroll_run.posted","PayrollRun",run._id,run.number,session);result=run;
+ });
+ s.json(result);
+}catch(e){n(e);}finally{await session.endSession();}});
 
 export default router;
