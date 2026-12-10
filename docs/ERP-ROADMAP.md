@@ -25,15 +25,16 @@
 - Server validation for school-level combinations, class/year consistency and guardian references; audit events for new records.
 
 ## Remaining work before production
-1. Extend accounts receivable: multi-invoice receipt allocation, credit notes, refunds, customer statements and ageing reports.
-2. Extend accounts payable: AP payment batches, supplier statements, remittance advice and supplier ageing.
-3. Extend bank reconciliation with statement opening/closing balances, bulk CSV import, unmatched-item reports and reconciliation sign-off.
-4. Extend budgets with commitments, cost-centre reporting and budget-versus-actual variance reports.
-5. Add printable PDF invoices, official sequential receipts, payment vouchers and statements.
-6. Add accounting periods, controlled period close, reversal journals, exchange-rate tables and functional-currency reporting.
-7. Add procurement, purchase orders, goods received, stores, stock control and fixed assets.
-8. Integrate admissions and student records with a controlled applicant-to-student conversion.
-9. Add automated unit/integration tests, backups, restore drills, security review and Finance UAT.
+1. Extend school fees with printable parent statements, fee concessions, instalment plans, arrears follow-up and parent portal access.
+2. Extend accounts receivable: multi-invoice receipt allocation, credit notes, refunds, customer statements and ageing reports.
+3. Extend accounts payable: AP payment batches, supplier statements, remittance advice and supplier ageing.
+4. Extend bank reconciliation with statement opening/closing balances, bulk CSV import, unmatched-item reports and reconciliation sign-off.
+5. Extend budgets with commitments, cost-centre reporting and budget-versus-actual variance reports.
+6. Add printable PDF invoices, official sequential receipts, payment vouchers and statements.
+7. Add accounting periods, controlled period close, reversal journals, exchange-rate tables and functional-currency reporting.
+8. Add procurement, purchase orders, goods received, stores, stock control and fixed assets.
+9. Integrate admissions and student records with a controlled applicant-to-student conversion.
+10. Add automated unit/integration tests, backups, restore drills, security review and Finance UAT.
 
 ## Finance decisions required
 - Functional/reporting currency and permitted transaction currencies.
@@ -52,5 +53,8 @@ Do not use the starter chart of accounts for live posting until the school's acc
 - Fee structures by school, grade/form, academic year, currency, amount and approved income account.
 - Student billing creates a draft invoice against the linked parent/customer account, retaining student admission number and name.
 - Student fee register uses existing invoice paid balances and receipt allocations.
+- Student fee statements show billed, paid, outstanding and overdue balances, with totals grouped separately by currency.
+- Bulk fee billing provides an eligibility preview and creates draft invoices only; students without parent/customer accounts and students already billed for that fee structure are excluded.
+- Student fee invoices retain their fee-structure reference and a unique student/fee-structure index prevents repeat billing.
 - Student must be linked to a parent/customer account before fee billing; billing does not automatically post the invoice.
 - Fee invoices are posted through the existing invoice approval/posting flow; receipts use the existing invoice allocation process.
