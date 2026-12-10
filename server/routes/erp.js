@@ -7,7 +7,7 @@ import {Account,Customer,Supplier,Invoice,Receipt,SupplierBill,PaymentVoucher,Jo
 const router=Router();
 router.use(async(_q,_s,next)=>{try{await connectDB();next();}catch(e){next(e);}});
 router.use(requireAuth);
-const money=x=>{const s=String(x);if(!/^\\d+(\\.\\d{1,2})?$/.test(s)||Number(s)<=0)throw new Error("Enter a positive amount with up to two decimal places.");return Number(s).toFixed(2);};
+const money=x=>{const s=String(x);if(!/^\d+(\.\d{1,2})?$/.test(s)||Number(s)<=0)throw new Error("Enter a positive amount with up to two decimal places.");return Number(s).toFixed(2);};
 const dec=x=>mongoose.Types.Decimal128.fromString(x);
 const audit=(u,action,type,id,summary,session)=>AuditEvent.create([{actorId:u._id,action,entityType:type,entityId:id,summary}],{session});
 router.get("/dashboard",async(_q,s,n)=>{try{
