@@ -1,6 +1,6 @@
 # ERP delivery roadmap
 
-## Foundation branch
+- Cashbook bank receipts/payments with double-entry journals and an unreconciled register.\n- Bank statement line capture and matching by bank account, direction and exact amount.\n\n## Foundation branch
 - React/Vite staff workspace and Express API.
 - JWT login and API-side role checks.
 - MongoDB models for users, accounts, customers, suppliers, invoices, receipts, supplier bills, payment vouchers, journals and audit events.
@@ -14,7 +14,7 @@
 ## Remaining work before production
 1. Extend accounts receivable: multi-invoice receipt allocation, credit notes, refunds, customer statements and ageing reports.
 2. Extend accounts payable: AP payment batches, supplier statements, remittance advice and supplier ageing.
-3. Add bank/cashbook transactions and bank reconciliation.
+3. Add bank/cashbook transactions and bank statement capture with exact-match reconciliation controls.
 4. Add configurable budgets, department/cost-centre resource allocations, commitments, approvals and variance reports.
 5. Add printable PDF invoices, official sequential receipts, payment vouchers and statements.
 6. Add accounting periods, controlled period close, reversal journals, exchange-rate tables and functional-currency reporting.
