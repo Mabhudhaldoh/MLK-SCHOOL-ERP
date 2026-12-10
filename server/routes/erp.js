@@ -188,6 +188,16 @@ router.patch("/bank-statements/:id/match",allow("superadmin","accountant","bursa
  });s.json(result);
  }catch(e){n(e);}finally{await session.endSession();}});
 
+
+router.get("/reports/trial-balance",allow("superadmin","accountant","bursar","auditor","head"),async(q,s,n)=>{try{
+ const match={status:"posted"};if(q.query.from||q.query.to){match.date={};if(q.query.from){const d=new Date(String(q.query.from));if(Number.isNaN(d.getTime()))throw new Error("Invalid report start date.");match.date.$gte=d;}if(q.query.to){const d=new Date(String(q.query.to));if(Number.isNaN(d.getTime()))throw new Error("Invalid report end date.");d.setHours(23,59,59,999);match.date.$lte=d;}}
+ const grouped=await Journal.aggregate([{$match:match},{$unwind:"$lines"},{$group:{_id:{accountCode:"$lines.accountCode",currency:"$currency"},debit:{$sum:{$toDouble:"$lines.debit"}},credit:{$sum:{$toDouble:"$lines.credit"}}}},{$sort:{"_id.accountCode":1,"_id.currency":1}}]);
+ const accounts=await Account.find().lean();const byCode=new Map(accounts.map(a=>[a.code,a]));
+ const rows=grouped.map(x=>{const a=byCode.get(x._id.accountCode)||{};return {accountCode:x._id.accountCode,accountName:a.name||"Unknown account",accountType:a.type||"unknown",currency:x._id.currency,debit:Number(x.debit.toFixed(2)),credit:Number(x.credit.toFixed(2)),net:Number((x.debit-x.credit).toFixed(2))};});
+ const totals={};for(const row of rows){const t=totals[row.currency]||(totals[row.currency]={debit:0,credit:0});t.debit+=row.debit;t.credit+=row.credit;}
+ s.json({asAt:q.query.to||new Date().toISOString().slice(0,10),from:q.query.from||null,rows,totals:Object.fromEntries(Object.entries(totals).map(([k,v])=>[k,{debit:Number(v.debit.toFixed(2)),credit:Number(v.credit.toFixed(2)),balanced:Math.abs(v.debit-v.credit)<0.01}]))});
+ }catch(e){n(e);}});
+
 router.get("/journals",allow("superadmin","accountant","bursar","auditor","head"),async(_q,s,n)=>{try{s.json(await Journal.find().sort({date:-1}).limit(300));}catch(e){n(e);}});
 router.get("/audit",allow("superadmin","accountant","bursar","auditor","head"),async(_q,s,n)=>{try{s.json(await AuditEvent.find().populate("actorId","name email").sort({occurredAt:-1}).limit(300));}catch(e){n(e);}});
 export default router;
