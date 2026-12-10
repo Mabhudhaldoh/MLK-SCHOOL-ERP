@@ -284,8 +284,8 @@ router.post("/attendance",allow("superadmin","head","finance_clerk","bursar"),as
 
 router.get("/attendance/summary",allow("superadmin","head","finance_clerk","bursar","auditor"),async(q,s,n)=>{try{
  const f={};const from=String(q.query.fromDate||""),to=String(q.query.toDate||"");
- if(from&&!/^\\d{4}-\\d{2}-\\d{2}$/.test(from))throw new Error("Use YYYY-MM-DD for the start date.");
- if(to&&!/^\\d{4}-\\d{2}-\\d{2}$/.test(to))throw new Error("Use YYYY-MM-DD for the end date.");
+ if(from&&!/^\d{4}-\d{2}-\d{2}$/.test(from))throw new Error("Use YYYY-MM-DD for the start date.");
+ if(to&&!/^\d{4}-\d{2}-\d{2}$/.test(to))throw new Error("Use YYYY-MM-DD for the end date.");
  if(from&&to&&from>to)throw new Error("Start date cannot be after end date.");
  if(from||to)f.attendanceDate={...(from?{$gte:new Date(from+"T00:00:00.000Z")}:{}),...(to?{$lt:new Date(new Date(to+"T00:00:00.000Z").getTime()+86400000)}:{})};
  if(q.query.classId){if(!mongoose.isValidObjectId(String(q.query.classId)))throw new Error("Invalid class selection.");f.classId=q.query.classId;}
@@ -302,7 +302,8 @@ router.get("/attendance/summary",allow("superadmin","head","finance_clerk","burs
  totals.attendanceRate=totals.eligibleSessions?Number(((totals.present+totals.late)/totals.eligibleSessions*100).toFixed(1)):null;
  s.json({rows,totals,recordCount:records.length,truncated:records.length===25000,rateDefinition:"(present + late) / (present + absent + late); excused sessions excluded. Each record is one marked session, not one school day."});
 }catch(e){n(e);}});
-\nrouter.get("/fee-structures",async(q,s,n)=>{try{const f={active:true};if(q.query.school)f.school=String(q.query.school);if(q.query.level)f.level=String(q.query.level);if(q.query.academicYear)f.academicYear=String(q.query.academicYear);s.json(await FeeStructure.find(f).sort({academicYear:-1,school:1,level:1,name:1}));}catch(e){n(e);}});
+
+router.get("/fee-structures",async(q,s,n)=>{try{const f={active:true};if(q.query.school)f.school=String(q.query.school);if(q.query.level)f.level=String(q.query.level);if(q.query.academicYear)f.academicYear=String(q.query.academicYear);s.json(await FeeStructure.find(f).sort({academicYear:-1,school:1,level:1,name:1}));}catch(e){n(e);}});
 router.post("/fee-structures",allow("superadmin","head","accountant","bursar"),async(q,s,n)=>{try{
  const d=z.object({code:z.string().min(2),name:z.string().min(2),school:z.enum(["Infants","Junior","High"]),level:z.string().min(2),academicYear:z.string().min(4),currency:z.string().length(3).default("USD"),amount:z.string(),incomeAccountCode:z.string().min(2),dueDate:z.string().optional()}).parse(q.body);
  if(!schoolLevels[d.school].includes(d.level))throw new Error("Select a valid level for the selected school.");
