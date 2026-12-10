@@ -1,6 +1,6 @@
 import mongoose from "mongoose";
 const S=mongoose.Schema, opts={timestamps:true};
-const userSchema=new S({name:{type:String,required:true},email:{type:String,required:true,unique:true,lowercase:true},passwordHash:{type:String,required:true},role:{type:String,enum:["superadmin","finance_clerk","accountant","bursar","head","procurement","stores","auditor"],default:"finance_clerk"},active:{type:Boolean,default:true}},opts);
+const userSchema=new S({name:{type:String,required:true},email:{type:String,required:true,unique:true,lowercase:true},passwordHash:{type:String,required:true},role:{type:String,enum:["superadmin","finance_clerk","accountant","bursar","head","procurement","stores","auditor","hr_manager","payroll_clerk"],default:"finance_clerk"},active:{type:Boolean,default:true}},opts);
 export const User=mongoose.models.ERPUser||mongoose.model("ERPUser",userSchema);
 const accountSchema=new S({code:{type:String,required:true,unique:true},name:{type:String,required:true},type:{type:String,enum:["asset","liability","equity","income","expense"],required:true},parentCode:String,controlAccount:{type:Boolean,default:false},active:{type:Boolean,default:true}},opts);
 export const Account=mongoose.models.ERPAccount||mongoose.model("ERPAccount",accountSchema);
