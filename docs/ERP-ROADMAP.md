@@ -33,3 +33,4 @@
 - Department/cost-centre structure and budget ownership.
 
 Do not use the starter chart of accounts for live posting until the school's accountant approves it. No production balances, tax rates, exchange rates or statutory payroll rules are assumed by this application.
+\n\n## School fees foundation\n- Fee structures by school, grade/form, academic year, currency, amount and approved income account.\n- Student billing creates a draft invoice against the linked parent/customer account, retaining student admission number and name.\n- Student fee register uses existing invoice paid balances and receipt allocations.\n- Student must be linked to a parent/customer account before fee billing; billing does not automatically post the invoice.\n
